@@ -78,14 +78,20 @@ _now=$(date +%s)
 # --- 1. HELD: one window, named by app, pid, comm, and how long -------------
 _reply "{\"inhibited\": true, \"consistent\": true, \"inhibitors\": [
   {\"pid\": 42, \"uid\": 1000, \"comm\": \"chrome\", \"since\": $((_now - 600)),
-   \"view-id\": 7, \"app-id\": \"google-chrome\", \"title\": \"Meet\",
+   \"view-id\": 7, \"app-id\": \"google-chrome\",
+   \"title\": \"Meet\\n  Room\",
    \"mapped\": true, \"minimized\": false, \"visible\": true}]}"
 _ask
 [ "$RC" = 0 ] || fail "a held inhibitor answered rc=$RC: $(_said)"
-case "$(_said)" in
+case "$(sed -n 1p "$T/said")" in
   "google-chrome (pid 42 chrome) held 6"[0-9][0-9]"s") ;;
   *) fail "the holder was not named as app, pid, comm and hold: $(_said)" ;;
 esac
+# THE TITLE IS A DETAIL LINE, NEVER PART OF THE FIRST: alerts dedup on that
+# line's text, and a title follows the active tab. And it is FLATTENED, since
+# a raw newline would start a line `vigilant holders` reads as another holder.
+[ "$(sed -n '2,$p' "$T/said")" = '  google-chrome window: "Meet Room"' ] \
+  || fail "the window title was not one indented detail line: $(_said)"
 
 # --- 2. HIDDEN, NO WINDOW, and two holders at once ---------------------------
 _reply "{\"inhibited\": true, \"consistent\": true, \"inhibitors\": [
@@ -128,10 +134,13 @@ env -u WAYFIRE_SOCKET XDG_RUNTIME_DIR="$T/nothing" VIGILANCE_KIND=holder \
 [ "$RC" = 78 ] || fail "with no wayfire socket at all the hook answered $RC"
 
 # --- 6. THE RUNNER: timer, report, and the watchdog's three answers ----------
-holderhook() {   # <rc> <sentence>  (also counts how often it is asked)
+holderhook() {   # <rc> <sentence> [detail]  (also counts how often asked)
   mkdir -p "$VIGILANCE_HOOK_ROOT/holder.d"
-  printf '#!/bin/sh\necho x >> "%s"\nprintf "%%s\\n" "%s"\nexit %s\n' \
-    "$T/asked" "$2" "$1" > "$VIGILANCE_HOOK_ROOT/holder.d/10-h"
+  { printf '#!/bin/sh\necho x >> "%s"\nprintf "%%s\\n" "%s"\n' \
+      "$T/asked" "$2"
+    if [ -n "${3:-}" ]; then printf "printf '%%s\\\\n' '%s'\n" "$3"; fi
+    printf 'exit %s\n' "$1"
+  } > "$VIGILANCE_HOOK_ROOT/holder.d/10-h"
   chmod +x "$VIGILANCE_HOOK_ROOT/holder.d/10-h"
 }
 # A watchdog that records what it was handed, and declines.
@@ -145,14 +154,21 @@ chmod +x "$VIGILANCE_HOOK_ROOT/watchdog.d/10-rec"
 grep -q '^holder:' "$T/view" && fail "with no holder.d source wired the timer
 view printed a holder line anyway, which is noise on every box without one"
 
-holderhook 0 'google-chrome (pid 42 chrome, hidden) held 900s'
+# A DETAIL LINE rides along on every call below, and none of these consumers
+# may carry it: each feeds an alert or a watchdog keyed on the first line.
+holderhook 0 'google-chrome (pid 42 chrome, hidden) held 900s' \
+  '  google-chrome window: "Meet"'
 "$VIGILANT" timer > "$T/view" 2>&1 || true
 grep -q '^holder:   google-chrome (pid 42 chrome, hidden)' "$T/view" \
   || fail "the timer view did not show the holder: $(cat "$T/view")"
+grep -q 'window:' "$T/view" && fail "the timer view carried a detail line,
+which follows the active tab: $(cat "$T/view")"
 _rep=$("$VIGILANT" report 2>&1 || true)
 printf '%s\n' "$_rep" | grep -q 'idle held off in the compositor by:'\
 ' google-chrome' || fail "report did not show the holder beside the idle
 clock: $(printf '%s\n' "$_rep" | sed -n '/-- deadlines --/,/^--/p')"
+printf '%s\n' "$_rep" | grep -q 'window:' && fail "report carried a detail
+line: $(printf '%s\n' "$_rep" | grep 'window:')"
 
 # ASKED ONCE, with BOTH callers in the pass: a deadline being deferred (the
 # unnamed escalation asks to name its holder) AND a watchdog. With only one
@@ -209,10 +225,10 @@ env WAYFIRE_SOCKET="$SOCK" VIGILANCE_KIND=holder VIGILANCE_HOLDER_FORMAT=json \
   python3 "$HOOK" > "$T/said" 2>&1 || RC=$?
 _j=$(python3 -I -c 'import json,sys
 o = json.loads(open(sys.argv[1]).read())
-print(o["who"], o["owner"], o["window"], o["visible"], o["go"])' "$T/said" \
-  2>&1)
-[ "$_j" = "google-chrome titan 32 False view:32" ] || fail "the JSON form read
-'$_j' from: $(_said)"
+print(o["who"], o["owner"], o["window"], o["title"], o["visible"], o["go"])' \
+  "$T/said" 2>&1)
+[ "$_j" = "google-chrome titan 32 None False view:32" ] \
+  || fail "the JSON form read '$_j' from: $(_said)"
 printf '%s' '{"result": "ok"}' > "$T/reply.window-rules_focus-view"
 RC=0
 env WAYFIRE_SOCKET="$SOCK" VIGILANCE_KIND=holder python3 "$HOOK" go view:32 \
@@ -244,7 +260,8 @@ holderhook 0 'google-chrome (pid 42 chrome, hidden) held 900s'
 printf '%s\n' '#!/bin/sh' \
   'if [ "${VIGILANCE_HOLDER_FORMAT:-}" = json ]; then' \
   '  echo "{\"who\": \"google-chrome\", \"go\": \"view:9\", \"text\": \"g\"}"' \
-  'else echo "google-chrome (pid 42 chrome, hidden)"; fi' \
+  'else echo "google-chrome (pid 42 chrome, hidden)"' \
+  "  echo '  google-chrome window: \"Meet\"'; fi" \
   'if [ "$1" = go ]; then echo "$2" > '"'$T/went'"'; exit 0; fi' \
   'exit 0' > "$VIGILANCE_HOOK_ROOT/holder.d/10-h"
 chmod +x "$VIGILANCE_HOOK_ROOT/holder.d/10-h"
@@ -256,6 +273,10 @@ for _want in 'keep-awake: 3' \
   grep -q "^$_want" "$T/h.txt" || fail "holders did not list '$_want':
 $(cat "$T/h.txt")"
 done
+grep -qx '  google-chrome window: "Meet"' "$T/h.txt" || fail "a source's
+detail line was not printed as written, under its holder: $(cat "$T/h.txt")"
+grep -q '^10-h: *google-chrome window' "$T/h.txt" && fail "a detail line was
+listed as a holder of its own: $(cat "$T/h.txt")"
 grep -q swayidle "$T/h.txt" && fail "a sleep-only inhibitor was listed as
 holding the screen up: $(cat "$T/h.txt")"
 PATH="$T/stub:$PATH" "$VIGILANT" holders --json > "$T/h.json" 2>&1 || true

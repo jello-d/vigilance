@@ -13,7 +13,15 @@ answers with the holder.d contract:
     1  NONE     the compositor holds idle off for nobody
     78 n/a      no wayfire to ask, or it lacks the idle-audit plugin
 
-Two holders are joined with "; ". A compositor that says idle is inhibited
+Two holders are joined with "; ". THE FIRST LINE IS THE HOLDER'S IDENTITY,
+and only it: the runner reads it alone, into alerts whose dedup key is their
+text. A window title is read LIVE and follows the active tab, so it would make
+one unchanged hold look like a new finding on every tab switch. Titles go on
+DETAIL lines after it, one per held window ("  <who> window: \"<title>\""),
+which only `vigilant holders` prints. For a browser that title is the ACTIVE
+tab's, which need not be the tab holding idle off.
+
+A compositor that says idle is inhibited
 while no client holds an inhibitor is reported as HELD, with words saying so:
 its counter has drifted from its inhibitors, which is a wayfire bug (or a
 compositor plugin's own inhibitor; none in this fleet takes one).
@@ -30,7 +38,7 @@ TWO MORE MODES, for `vigilant holders` and `vigilant holder-go`:
 
     VIGILANCE_HOLDER_FORMAT=json  one JSON object per holder instead of the
                                   line: who, owner, pid, comm, window,
-                                  visible, since, and a `go` token
+                                  title, visible, since, and a `go` token
     go <token>                    bring the holder's window into view
                                   (window-rules/focus-view, which switches to
                                   its workspace): 0 done, 1 refused, 78 n/a
@@ -111,6 +119,27 @@ def describe(inh, now, whose=None):
     return text
 
 
+def title_of(inh):
+    """The holder's window title as wayfire reads it now, or None."""
+    if inh.get("view-id") is None:
+        return None
+    title = " ".join(str(inh.get("title") or "").split())
+    return title or None
+
+
+def details(holders):
+    """Detail lines for a person: one per held window that has a title."""
+    out = []
+    for inh in holders:
+        title = title_of(inh)
+        if title is None:
+            continue
+        name = inh.get("app-id") or inh.get("comm") or "pid %s" % inh.get(
+            "pid")
+        out.append('  %s window: "%s"' % (name, title))
+    return out
+
+
 def answering():
     """(socket path, idle-audit reply) of the first wayfire that answers."""
     for path in sockets():
@@ -158,6 +187,7 @@ def main():
                     "who": h.get("app-id") or h.get("comm") or "",
                     "owner": w, "pid": h.get("pid"), "comm": h.get("comm"),
                     "window": h.get("view-id"),
+                    "title": title_of(h),
                     "visible": bool(h.get("visible")),
                     "held": (now - since) if isinstance(since, int)
                     and since > 0 and now >= since else None,
@@ -166,6 +196,8 @@ def main():
                     "text": describe(h, now, w)}))
             return 0
         print("; ".join(describe(h, now, w) for h, w in zip(holders, whose)))
+        for line in details(holders):
+            print(line)
         return 0
     if reply.get("inhibited"):
         text = ("nothing that exists: wayfire says idle is inhibited and no"
@@ -173,7 +205,8 @@ def main():
                 " its inhibitors (a wayfire bug)")
         if os.environ.get("VIGILANCE_HOLDER_FORMAT") == "json":
             print(json.dumps({"who": "wayfire", "owner": None, "pid": None,
-                              "comm": None, "window": None, "visible": False,
+                              "comm": None, "window": None, "title": None,
+                              "visible": False,
                               "held": None, "go": None, "text": text}))
         else:
             print(text)

@@ -3063,7 +3063,15 @@ cmd_holders() {   # [--json]
     if [ "$_hhrc" = 0 ]; then
       while IFS= read -r _hl; do
         [ -n "$_hl" ] || continue
-        if [ -z "$_hj" ]; then echo "$_hn: $_hl"; continue; fi
+        # A DETAIL LINE (indented) belongs under the line before it, so it
+        # is printed as the source wrote it rather than as a second holder.
+        if [ -z "$_hj" ]; then
+          case "$_hl" in
+            ' '*) printf '%s\n' "$_hl" ;;
+            *) echo "$_hn: $_hl" ;;
+          esac
+          continue
+        fi
         # ONLY AN OBJECT IS PASSED THROUGH, with the source spliced in first,
         # so a hook that printed something else cannot break the stream.
         case "$_hl" in

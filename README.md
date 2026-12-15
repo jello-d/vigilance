@@ -155,9 +155,12 @@ An audit hook names the edge in its own output, because one event source (a
 journal) reports events for several edges. A `holder.d` source exits 0 naming
 who holds idle off, 1 when nothing does, 78 when it cannot ask; any failure to
 ask must be 78, never 1, because "nothing held" is what lets the watchdog call
-a silent idle timer a wedge. An `idle.d` answer is a number and
-the **minimum** wins, so the source that saw input most recently is the one that
-stops a stale clock manufacturing a false overdue.
+a silent idle timer a wedge. Only its first line is the holder's identity
+(alerts dedup on their text); indented lines after it, such as the shipped
+wayfire source's window titles, are shown by `vigilant holders` alone. An
+`idle.d` answer is a number and the **minimum** wins, so the source that saw
+input most recently is the one that stops a stale clock manufacturing a false
+overdue.
 
 ### The three questions
 

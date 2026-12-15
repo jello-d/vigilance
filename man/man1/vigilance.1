@@ -338,6 +338,10 @@ the reason it gave, which for a relay such as a ScreenSaver bridge is the only
 place the app it holds for is named, and which
 .B text
 includes;
+a holder with a window carries its
+.B title
+as wayfire reads it now (for a browser, the active tab's, which need not be
+the holding one);
 a holder whose window can be brought into view carries
 .BR go ,
 and
@@ -1098,8 +1102,15 @@ idle timer hears nothing, exactly as a wedged one does. A
 source asks the compositor and answers:
 .TP
 .B 0
-held; stdout is one line naming who (app, pid, whether its window is hidden,
-how long)
+held; stdout's first line names who (app, pid, whether its window is hidden,
+how long), and only it is the holder's identity: the runner reads it alone,
+into alerts deduplicated on their text. Indented lines after it are detail for
+a person, printed only by
+.BR "vigilant holders" ;
+the shipped wayfire source puts each held window's title there, because a
+title follows the active tab and would re\-notify on every switch. For a
+browser that title is the active tab's, which need not be the one holding
+idle off.
 .TP
 .B 1
 nothing holds idle off at this level
