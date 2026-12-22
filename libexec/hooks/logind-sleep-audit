@@ -36,11 +36,11 @@
 # `atleast` asked from `sleep` declines as already deeper. Demanding a crossing
 # would fail both healthy cases.
 #
-# KNOWN GAP, so a clean audit is not read as more than it is: `atmost` declines
-# with "shallower than", which `_log_has_edge` does NOT yet match. On a box
-# carrying the system units something always crosses first and satisfies this,
-# but where only swayidle's resume arm answers and the user has already
-# unlocked, the decline is the only record and reads as a MISS.
+# AN `atmost` DECLINE IS DELIBERATELY NOT A ROUTE. "already at 'open',
+# shallower than 'lock'" says the machine is at `open`. If anything locked it
+# around the event, that crossing is its own record in the same window and
+# satisfies this; a decline ALONE means nothing locked the box, which is a
+# resume that came back unlocked: exactly the MISS this hook exists to report.
 set -eu
 
 SINCE=${VIGILANCE_AUDIT_SINCE:--1 day}

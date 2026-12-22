@@ -1607,3 +1607,15 @@ f bin/vigilant
 t triggers
 -         if (why != "") who = who " (" why ")"
 +         if (0) who = who
+
+= audit-counts-an-atmost-decline-as-locked
+f bin/vigilant
+t audit
+-       if ($0 ~ ("deeper than ." e ".")) { found = 1 }
++       if ($0 ~ ("(deeper|shallower) than ." e ".")) { found = 1 }
+
+= report-misses-a-psr-timeout
+f bin/vigilant
+t psr
+-   _rpn=$(awk 'tolower($0) ~ /psr idle/ { n++; last = $1 }
++   _rpn=$(awk 'tolower($0) ~ /psr idle state/ { n++; last = $1 }

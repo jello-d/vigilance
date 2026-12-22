@@ -129,6 +129,20 @@ _logline "$((NOW - 300))" "cross locked-thing: open -> lockdown"
 "$VIGILANT" audit >/dev/null 2>>"$T/stderr" && fail "'-> lockdown' satisfied a
 'lock' assertion; the match is not anchored"
 
+# --- an `atmost` DECLINE is NOT a route, because it proves the box is OPEN ---
+# "shallower than 'lock'" means the machine was at `open` when a restore
+# caller asked for `lock`. A decline alone is a resume that came back
+# UNLOCKED, the failure this tier exists to report; counting it would hide it.
+: > "$VIGILANCE_LOG"
+_logline "$((NOW - 300))" \
+  "already at 'open', shallower than 'lock'; not descending"
+"$VIGILANT" audit >/dev/null 2>>"$T/stderr" && fail "a lone atmost decline
+satisfied a 'lock' assertion; it proves the box was OPEN on resume"
+# ...while the lock that came first, with the decline after it, is fine.
+_logline "$((NOW - 310))" "cross lock: open -> lock"
+"$VIGILANT" audit >/dev/null 2>>"$T/stderr" || fail "a real lock crossing
+beside a later atmost decline was audited as a miss"
+
 # --- the WINDOW is respected, in both directions ----------------------------
 # Too narrow and a correctly handled sleep reads as a miss; unbounded and any
 # lock ever recorded would excuse any sleep.

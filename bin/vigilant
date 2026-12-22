@@ -2407,6 +2407,7 @@ cmd_verify() {   # [edge]
 # brightnessctl blacked out a live screen twice. Production never sets these.
 SYS_BACKLIGHT=${VIGILANCE_SYS_BACKLIGHT:-/sys/class/backlight}
 SYS_DRM=${VIGILANCE_SYS_DRM:-/sys/class/drm}
+KERNEL_LOG=${VIGILANCE_KERNEL_LOG:-}
 SYS_LEDS=${VIGILANCE_SYS_LEDS:-/sys/class/leds}
 
 RRC=0
@@ -2644,7 +2645,42 @@ _rep_hardware() {
     _r_info "$(basename "$_c"): dpms=$(cat "$_c/dpms" 2>/dev/null)" \
 "enabled=$(cat "$_c/enabled" 2>/dev/null)"
   done
+  _rep_psr
+}
 
+# THIS BOOT'S KERNEL LOG, or the file VIGILANCE_KERNEL_LOG names. Non-zero
+# when it cannot be read, which must never read as a clean log.
+_kernel_log() {
+  if [ -n "$KERNEL_LOG" ]; then cat "$KERNEL_LOG" 2>/dev/null; return; fi
+  timeout 5 journalctl -k -b -o short-iso --no-pager -q 2>/dev/null
+}
+
+# A BACKLIGHT READING IS ONLY AS GOOD AS THE LINK BEHIND IT. On an eDP panel
+# a wedged panel self refresh (PSR, i915 and xe) leaves sysfs accepting and
+# echoing every backlight write while the panel ignores it, stuck lit or stuck
+# dark, so this section, coherence and every backlight hook agree with a panel
+# doing the opposite. The driver's timeout is the only visible sign. Asked
+# only where an eDP connector exists; a log that cannot be read says so.
+_rep_psr() {
+  set -- "$SYS_DRM"/card*-eDP-*
+  [ -e "$1" ] || return 0
+  _rpf=$RUN_DIR/kernel-log.$$
+  if ! _kernel_log > "$_rpf"; then
+    rm -f "$_rpf" 2>/dev/null || true
+    _r_info "kernel log unreadable, so a wedged display link (PSR) on the" \
+"eDP panel cannot be seen from here"
+    return 0
+  fi
+  _rpn=$(awk 'tolower($0) ~ /psr idle/ { n++; last = $1 }
+    END { printf "%d %s", n, last }' "$_rpf")
+  rm -f "$_rpf" 2>/dev/null || true
+  case "$_rpn" in
+    0*) _r_ok "no display-link (PSR) timeouts in this boot's kernel log" ;;
+    *) _r_warn "${_rpn%% *} display-link (PSR) timeout(s) in this boot's" \
+"kernel log, the last at ${_rpn#* }: a wedged eDP link echoes backlight" \
+"writes in sysfs while the panel ignores them, so the backlight readings" \
+"here may not be what the panel shows" ;;
+  esac
 }
 
 # COHERENCE. Deliberately NOT a second DDC implementation: the monitor's real

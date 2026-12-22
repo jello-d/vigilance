@@ -89,8 +89,11 @@ _r_locker_up cmd_rescue cmd_report _rep_budget_secs
 _proc_pids _proc_running _proc_pid
 _unit_known _unit_state_ok _rep_unit_role
 _trig_blocked _screensaver_active _rep_coherence _overdue_rearm
-_idle_as_seat_user'
+_idle_as_seat_user _kernel_log'
 
+# _kernel_log reads this boot's kernel log through journalctl unless
+# VIGILANCE_KERNEL_LOG names a file, which scenario_init always sets, so the
+# stub tier never reads the host's log.
 # _overdue_rearm IS THE FIRST ENTRY HERE THAT WRITES. Every other declared
 # function READS the running machine; that one restarts a unit, by the name the
 # INTEGRATOR declared through VIGILANCE_IDLE_UNIT. So the sandbox that matters
