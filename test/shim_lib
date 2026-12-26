@@ -1,0 +1,103 @@
+# shim_lib - counting stand-ins for a test's PATH, safe in front of wrappers.
+# Sourced (POSIX sh, set -eu safe). CANONICAL COPY: agent-tools lib/shim_lib.
+# Repos vendor it byte-identical into test/; edit here, never a copy.
+#
+#   shim_init DIR LOG     scratch DIR for the stand-ins, LOG for their calls;
+#                         records the PATH in force now as the ORIGINAL PATH
+#   shim_real TOOL        the program TOOL names on the original PATH, never
+#                         one inside DIR; status 1 when there is none
+#   shim_count TOOL...    a counting stand-in for each TOOL that exists; each
+#                         call appends one line, the tool's name, to LOG.
+#                         Absent tools are listed in SHIM_ABSENT, not fatal
+#   shim_path             the PATH holding every stand-in and NOTHING else
+#
+# THE TRAP THIS EXISTS FOR. A stand-in that forwards with `exec REAL "$@"`
+# while PATH holds only stand-ins is fine for a real binary and LOOPS FOREVER
+# for a tool that is itself a wrapper handing off to "the next TOOL on PATH":
+# the next one is the stand-in, which runs the wrapper again. Measured with
+# Claude Code's rm-guard in front of rm: 1890 round trips in 2s, one process
+# at full CPU, no children, the file never removed, and the calls log growing
+# without bound. ccache-style and Nix wrappers have the same shape.
+#
+# THE RULE: a stand-in runs its target with PATH = every OTHER stand-in, then
+# the original PATH. The wrapper can find itself and what it wraps; it can
+# never find the stand-in for its own name; and anything it runs by name still
+# meets the other stand-ins first, so those calls are counted. The CALLER's
+# PATH stays stand-ins only, so a tool the caller forgot to cover fails to
+# resolve: the loud failure an incomplete list must produce. What that cannot
+# cover is a command run by name from INSIDE a target (timeout, xargs,
+# find -exec) that has no stand-in: it resolves on the original PATH.
+#
+# Each stand-in lives in its own directory so that "every other one" is a
+# PATH, not a copy. No path is hardcoded: whatever PATH the suite needs to
+# reach its tools is the original PATH, kept whole.
+
+shim_init() {   # <dir> <log>
+  case $1 in *:*) echo "shim_init: '$1' holds a ':', which PATH cannot" >&2
+                  return 2 ;; esac
+  case $1 in /*) ;; *) echo "shim_init: '$1' is not absolute" >&2
+                       return 2 ;; esac
+  # An empty PATH would leave every stand-in searching the current directory.
+  [ -n "${PATH:-}" ] || { echo "shim_init: PATH is empty" >&2; return 2; }
+  SHIM_DIR=$1 SHIM_LOG=$2 SHIM_ORIG_PATH=$PATH SHIM_ABSENT= _shim_set=
+  mkdir -p "$SHIM_DIR/t"
+}
+
+shim_real() {   # <tool>
+  _sr_left=$SHIM_ORIG_PATH:
+  while [ -n "$_sr_left" ]; do
+    _sr_d=${_sr_left%%:*}
+    _sr_left=${_sr_left#*:}
+    case $_sr_d in ""|"$SHIM_DIR"|"$SHIM_DIR"/*) continue ;; esac
+    if [ -f "$_sr_d/$1" ] && [ -x "$_sr_d/$1" ]; then
+      printf '%s\n' "$_sr_d/$1"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# A value as one single-quoted shell word, whatever it holds.
+_shim_q() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+shim_count() {  # <tool>...
+  for _sc_t in "$@"; do
+    case $_sc_t in */*|"") echo "shim_count: '$_sc_t' is not a name" >&2
+                           return 2 ;; esac
+    case " $_shim_set " in *" $_sc_t "*) continue ;; esac
+    if _sc_r=$(shim_real "$_sc_t"); then
+      mkdir -p "$SHIM_DIR/t/$_sc_t"
+      printf '%s\n' "$_sc_r" > "$SHIM_DIR/t/$_sc_t/.real"
+      _shim_set="${_shim_set:+$_shim_set }$_sc_t"
+    else
+      SHIM_ABSENT="${SHIM_ABSENT:+$SHIM_ABSENT }$_sc_t"
+    fi
+  done
+  # EVERY stand-in is rewritten, not only the new ones: "every other" changed.
+  for _sc_t in $_shim_set; do
+    _sc_p=
+    for _sc_o in $_shim_set; do
+      [ "$_sc_o" = "$_sc_t" ] || _sc_p="$_sc_p$SHIM_DIR/t/$_sc_o:"
+    done
+    # A trailing ':' is the CURRENT DIRECTORY to PATH: never leave one.
+    _sc_p=$_sc_p$SHIM_ORIG_PATH; _sc_p=${_sc_p%:}
+    {
+      printf '#!/bin/sh\n'
+      printf "printf '%%s\\\\n' %s >> %s\n" "$(_shim_q "$_sc_t")" \
+        "$(_shim_q "$SHIM_LOG")"
+      printf 'PATH=%s exec %s "$@"\n' "$(_shim_q "$_sc_p")" \
+        "$(_shim_q "$(cat "$SHIM_DIR/t/$_sc_t/.real")")"
+    } > "$SHIM_DIR/t/$_sc_t/$_sc_t"
+    chmod +x "$SHIM_DIR/t/$_sc_t/$_sc_t"
+  done
+}
+
+shim_path() {
+  _sp=
+  for _sp_t in $_shim_set; do _sp="${_sp:+$_sp:}$SHIM_DIR/t/$_sp_t"; done
+  # AN EMPTY PATH SEARCHES THE CURRENT DIRECTORY, the opposite of "nothing".
+  [ -n "$_sp" ] || { echo "shim_path: no stand-ins made" >&2; return 1; }
+  printf '%s\n' "$_sp"
+}

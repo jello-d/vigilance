@@ -30,21 +30,19 @@ harness_init perf
 
 VIGILANT=$HERE/bin/vigilant
 
-# THE SHIMS. Every tool the runner might invoke, resolved to an absolute path
-# ONCE so the shim cannot recurse into itself through PATH.
-SHIM=$T/shim
-mkdir -p "$SHIM"
-_tools="awk sed date cat head tail tr cut grep wc cksum basename dirname
-        mkdir rm ln mv cp timeout sort uniq stat id hostname sleep pgrep pkill
-        systemctl loginctl readlink find xargs touch chmod comm expr od logger
-        notify-send systemd-cat busctl"
-for _t in $_tools; do
-  _real=$(command -v "$_t" 2>/dev/null) || continue
-  case $_real in */*) ;; *) continue ;; esac     # a builtin costs no fork
-  printf '#!/bin/sh\necho %s >> "%s"\nexec %s "$@"\n' \
-    "$_t" "$T/calls" "$_real" > "$SHIM/$_t"
-  chmod +x "$SHIM/$_t"
-done
+# THE SHIMS. Every tool the runner might invoke, from the vendored shim_lib
+# (canonical: agent-tools lib/shim_lib). Each one runs its tool with every
+# OTHER shim and then the original PATH, because the obvious `exec REAL` on a
+# shims-only PATH loops forever when REAL is a wrapper that runs "the next rm
+# on PATH" (Claude Code's rm-guard): this file once hung 75 minutes so. The
+# RUNNER's PATH is still the shims alone, so a forgotten tool fails loudly.
+. "$HERE/test/shim_lib"
+shim_init "$T/shim" "$T/calls"
+shim_count awk sed date cat head tail tr cut grep wc cksum basename dirname \
+  mkdir rm ln mv cp timeout sort uniq stat id hostname sleep pgrep pkill \
+  systemctl loginctl readlink find xargs touch chmod comm expr od logger \
+  notify-send systemd-cat busctl
+SHIM=$(shim_path)
 
 # ONE MEASUREMENT: a lock+unlock pair with N no-op hooks on each edge, from a
 # fresh runtime dir so nothing depends on what a previous case left behind.
@@ -64,8 +62,8 @@ _measure() {   # <hooks per edge> -> prints the total external count
     done
     _m_i=$((_m_i + 1))
   done
-  : > "$T/calls"
-  : > "$_m_d/ran"
+  true > "$T/calls"
+  true > "$_m_d/ran"
   for _m_v in lock open; do
     # VIGILANCE_HOOK_PATH so the shims count the `timeout` that wraps each
     # hook as well: the runner sets PATH for a hook invocation, so without it
