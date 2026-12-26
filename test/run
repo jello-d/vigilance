@@ -61,7 +61,7 @@ for _t in "$_dir"/*.t; do
   [ -z "${VIGILANCE_RUNNING_FILE:-}" ] \
     || printf '%s\n' "$(basename "$_t")" > "$VIGILANCE_RUNNING_FILE" \
     || true
-  _out=$(sh "$_t" 2>&1) || _trc=1
+  _out=$(sh "$_t" 2>&1) || _trc=$?
   [ "$_trc" -eq 0 ] || _rc=1
   printf '%s\n' "$_out"
   # Match the LAST line, not the first: a test may emit tool noise ahead of its
@@ -102,6 +102,16 @@ for _t in "$_dir"/*.t; do
         printf '%s: FAILED with NO OUTPUT (rc=%s)\n' "$(basename "$_t")" "$_trc"
         printf '  A `set -e` abort before anything printed. The usual\n'
         printf '  cause is an unguarded capture of a command that fails here.\n'
+      elif ! printf '%s\n' "$_out" | grep -q '^FAIL '; then
+        # AND ONE THAT PRINTED SOMETHING, BUT NOT ITS NAME. A test killed by
+        # a signal (a hang someone stopped, a `timeout`) leaves only tool
+        # noise: "Terminated", an rm complaining about its scratch dir. None
+        # of that says which file it was, and the summary then reads FAILED
+        # with every named line an `ok`. perf.t vanished from a run exactly so.
+        printf '%s: FAILED without a verdict (rc=%s)\n' \
+          "$(basename "$_t")" "$_trc"
+        printf '  It ended without `fail`: a signal, a hang stopped by hand,\n'
+        printf '  or a `set -e` abort after its first output.\n'
       fi ;;
   esac
 done
