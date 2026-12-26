@@ -27,8 +27,13 @@ PKG_DIR=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)
 # THE VENV LIVES IN vigilance'S PAYLOAD, per the fleet place-not-link rule, and
 # the core's payload swap carries `venv*` across, so a core install does not
 # delete the tray's environment.
-VENV=${VI_VENV:-${XDG_DATA_HOME:-$HOME/.local/share}/vigilance/venv-indicator}
-BIN_DIR=${VI_BIN:-$HOME/.local/bin}
+#
+# THE ROOTS FOLLOW THE CORE'S (setup.sh: PREFIX, XDG_BIN_HOME, XDG_DATA_HOME),
+# or a core installed under another prefix gets a tray beside the default one,
+# and its `check` judges whatever tray sits in ~/.local instead of its own.
+_pfx=${PREFIX:-$HOME/.local}
+VENV=${VI_VENV:-${XDG_DATA_HOME:-$_pfx/share}/vigilance/venv-indicator}
+BIN_DIR=${VI_BIN:-${XDG_BIN_HOME:-$_pfx/bin}}
 APP=vigilance-indicator
 UNIT=$APP.service
 UNIT_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user

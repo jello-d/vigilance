@@ -121,10 +121,21 @@ done
 # without these the check reads the HOST's units and renders a verdict about the
 # developer's box. Caught the moment the ExecStart assertion was added: a
 # scratch install reported the host's real broken logind unit.
+_crc=0
 PATH="$BIN:$PATH" VIGILANCE_CHECK_PATH="$BIN" \
   VIGILANCE_SYS_USER_UNITS="$T/sysuser" VIGILANCE_SYS_UNITS="$T/sys" \
-  run check >"$T/check.out" 2>&1 || { cat "$T/check.out" >&2
-    fail "check failed post-install"; }
+  run check >"$T/check.out" 2>&1 || _crc=$?
+# NO TRAY WAS INSTALLED HERE, so the check must say nothing about one. It
+# used to judge the DEVELOPER'S tray: indicator/setup.sh read ~/.local/bin
+# whatever XDG_BIN_HOME said, found the real link and checked a sandbox venv
+# that never existed, so this file failed on every box with the tray.
+if grep -q 'indicator' "$T/check.out"; then
+  cat "$T/check.out" >&2
+  fail "check reported on a tray the sandbox never installed, so the tray's
+roots are not following the core's (PREFIX, XDG_BIN_HOME, XDG_DATA_HOME)"
+fi
+[ "$_crc" = 0 ] || { cat "$T/check.out" >&2
+  fail "check failed post-install"; }
 
 # AND IT MUST NOT REACH PAST ITS OWN SEAM. `check` used to test for
 # `~/.config/shapes` and WARN when it was absent. That tree belongs to the

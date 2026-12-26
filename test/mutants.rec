@@ -1619,3 +1619,9 @@ f bin/vigilant
 t psr
 -   _rpn=$(awk 'tolower($0) ~ /psr idle/ { n++; last = $1 }
 +   _rpn=$(awk 'tolower($0) ~ /psr idle state/ { n++; last = $1 }
+
+= tray-roots-ignore-the-cores
+f indicator/setup.sh
+t setup
+- BIN_DIR=${VI_BIN:-${XDG_BIN_HOME:-$_pfx/bin}}
++ BIN_DIR=${VI_BIN:-$HOME/.local/bin}
