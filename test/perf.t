@@ -31,7 +31,7 @@ harness_init perf
 VIGILANT=$HERE/bin/vigilant
 
 # THE SHIMS. Every tool the runner might invoke, from the vendored shim_lib
-# (canonical: agent-tools lib/shim_lib). Each one runs its tool with every
+# (canonical: agent-tools lib/test/shim_lib). Each one runs its tool with every
 # OTHER shim and then the original PATH, because the obvious `exec REAL` on a
 # shims-only PATH loops forever when REAL is a wrapper that runs "the next rm
 # on PATH" (Claude Code's rm-guard): this file once hung 75 minutes so. The

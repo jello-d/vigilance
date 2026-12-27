@@ -1,0 +1,7 @@
+# Files copied from agent-tools (github.com/jello-d/agent-tools, private),
+# each with its sha256 as copied. test/vendored.t checks the hashes in any
+# clone; `vendor check` / `vendor sync` compare with the originals.
+test/shim_lib  agent-tools  lib/test/shim_lib
+  sha256 af701e04b75d6064439f78d2902820342b20a0dc94a1041e85bf0c9f20191093
+test/vendored.t  agent-tools  lib/test/vendored.t
+  sha256 fec8076eca64c8e33053560c3646bc7ddc3a106ffc39e86c0394a6489e986e4e

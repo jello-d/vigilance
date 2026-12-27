@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
 # shim_lib - counting stand-ins for a test's PATH, safe in front of wrappers.
-# Sourced (POSIX sh, set -eu safe). CANONICAL COPY: agent-tools lib/shim_lib.
+# Sourced (POSIX sh, set -eu safe).
+# CANONICAL COPY: agent-tools lib/test/shim_lib.
 # Repos vendor it byte-identical into test/; edit here, never a copy.
 #
 #   shim_init DIR LOG     scratch DIR for the stand-ins, LOG for their calls;
