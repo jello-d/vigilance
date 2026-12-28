@@ -52,9 +52,14 @@ _intent=$(hook_intent "$edge")
 case "$_intent" in dark|lit) ;; *) exit 0 ;; esac
 
 _sd=${VIGILANCE_STATE_DIR:?wake-arm needs VIGILANCE_STATE_DIR}
-_pidf=$_sd/pid
-_seen=$_sd/idle-seen
+# BOOKKEEPING IS DOTTED. report reads any undotted file holding a number as
+# a brightness save still to restore, and a pid is a number: the VM's
+# session-ladder.t failed on `04-wake-arm/pid` at a lit rung. The link lives
+# in a dotted directory so its own name, the waker's comm, stays plain.
+_pidf=$_sd/.pid
+_seen=$_sd/.idle-seen
 _name=vigilance-wake
+_link=$_sd/.bin/$_name
 
 _live() {   # -> prints the live waker's pid, or returns 1
   _wp=$(cat "$_pidf" 2>/dev/null || true)
@@ -100,6 +105,18 @@ if [ "$_kind" = verify ]; then
       "a keypress will not bring it back" >&2
     exit 1
   fi
+  # A WAKER SECONDS OLD has not had its 1s of idle yet, so a verify run
+  # straight after the crossing (by hand, or by a scenario) would fail a
+  # healthy one. Wait for the stamp, bounded well inside the hook timeout,
+  # rather than answer before the question can be answered. MEASURED in the
+  # VM's session-greeter.t, which verifies in the same second it descends.
+  _age=$(( $(date +%s) - $(stat -c %Y "$_pidf" 2>/dev/null || echo 0) ))
+  if [ ! -e "$_seen" ] && [ "$_age" -lt 3 ]; then
+    _n=0
+    while [ ! -e "$_seen" ] && [ "$_n" -lt 25 ]; do
+      sleep 0.1; _n=$((_n + 1))
+    done
+  fi
   if [ ! -e "$_seen" ]; then
     echo "wake-arm: the keypress waker (pid $_wk) never saw 1s of idle," \
       "so its resume is not armed (an idle inhibitor is held?)" >&2
@@ -125,7 +142,8 @@ if [ -z "$_vig" ]; then
 fi
 
 rm -f "$_seen"
-ln -sf "$_si" "$_sd/$_name"
+mkdir -p "$_sd/.bin"
+ln -sf "$_si" "$_link"
 # THE LAUNCHER EXECS, so $$ inside it is the waker's own pid, baked into the
 # resume as a literal; `setsid` with no fork keeps that pid, and leaves the
 # hook's process group so the runner's `timeout` cannot reach it. All three
@@ -133,7 +151,7 @@ ln -sf "$_si" "$_sd/$_name"
 # shellcheck disable=SC2016
 _launch='p=$$; exec "$0" timeout 1 "touch \"$2\"" resume "$1;'\
 ' [ \"\$(cat /proc/$p/comm 2>/dev/null)\" = \"$3\" ] && kill -KILL $p"'
-setsid sh -c "$_launch" "$_sd/$_name" \
+setsid sh -c "$_launch" "$_link" \
   "env VIGILANCE_SOURCE=wake-arm $_vig go lock atmost" "$_seen" "$_name" \
   </dev/null >/dev/null 2>&1 &
 printf '%s\n' "$!" > "$_pidf"

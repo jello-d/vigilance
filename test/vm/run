@@ -67,9 +67,12 @@ RELEASE=${VIGILANCE_VM_RELEASE:-resolute}
 # KEY_POWER through the real daemon and the rendered rule, which is the chain
 # no stub can stand in for. It starts only once a rule exists, so its presence
 # changes nothing for any other scenario.
+# `wlopm` IS HERE BECAUSE `dpms` IS THE PRIMARY DARKENER, and without it the
+# hook declines (78) in every scenario: session-dark.t drives it, with
+# wake-arm, against a real compositor and a real keypress.
 PKGS='dash util-linux sway swaylock swayidle dbus-user-session wayfire git
 greetd xvfb x11-xserver-utils xprintidle i3lock imagemagick
-xserver-xorg-core acl acpid'
+xserver-xorg-core acl acpid wlopm'
 
 # --- FLAVOURS ---------------------------------------------------------------
 # A FLAVOUR IS A DESKTOP ENVIRONMENT, and it exists because the interesting

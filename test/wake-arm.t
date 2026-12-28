@@ -45,7 +45,7 @@ _run() {   # <edge> [kind] [extra env...]
     XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY=wl-test \
     PATH="$T/stub:$PATH" "$@" "$WA" "$_e" 2>>"$T/stderr"
 }
-_pid() { cat "$SD/pid" 2>/dev/null || true; }
+_pid() { cat "$SD/.pid" 2>/dev/null || true; }
 _alive() { [ -n "$1" ] && [ -d "/proc/$1" ]; }
 _reap() { _p=$(_pid); _alive "$_p" && kill -KILL "$_p" 2>/dev/null; :; }
 
@@ -60,10 +60,22 @@ not 78: nothing wlroots-shaped darkened the screen, so there is nothing to arm"
 done
 _rc=0; _run sleep act WAYLAND_DISPLAY=gone || _rc=$?
 [ "$_rc" = 78 ] || fail "a WAYLAND_DISPLAY naming no socket exited $_rc, not 78"
-[ ! -e "$SD/pid" ] || fail "an n/a decline still spawned a waker"
+[ ! -e "$SD/.pid" ] || fail "an n/a decline still spawned a waker"
 
 # --- a dark act arms one waker, under its own name ---------------------------
 _run sleep || fail "wake-arm failed to arm at the dark 'sleep' edge"
+
+# --- its bookkeeping is invisible to report's saved-level scan --------------
+# report reads every UNDOTTED file holding a number as a brightness save not
+# yet restored, so a pid kept there is a FAIL at every lit rung (found by the
+# VM's session-ladder.t). The contract is the dot, so assert it directly.
+for _f in "$SD"/*; do
+  [ -f "$_f" ] || continue
+  case "$(cat "$_f" 2>/dev/null)" in ''|*[!0-9]*) continue ;; esac
+  fail "wake-arm keeps '$(basename "$_f")', an undotted file holding a
+number, which report reads as an unrestored saved level"
+done
+
 P=$(_pid)
 _alive "$P" || fail "wake-arm exited 0 and no waker is running"
 [ "$(cat "/proc/$P/comm")" = vigilance-wake ] || fail "the waker's comm is
@@ -73,7 +85,7 @@ swayidle-mgr's stop sweeps it and report reads it as the idle timer"
 its own session leader, so the runner's bounded timeout can reach it"
 grep -qx '<timeout>' "$T/argv" && grep -qx '<1>' "$T/argv" \
   || fail "the waker does not arm a 1s timeout: $(cat "$T/argv")"
-grep -qx "<touch \"$SD/idle-seen\">" "$T/argv" \
+grep -qx "<touch \"$SD/.idle-seen\">" "$T/argv" \
   || fail "the waker's timeout does not stamp idle-seen: $(cat "$T/argv")"
 _res=$(sed -n '/^<resume>$/{n;p;}' "$T/argv" | sed 's/^<//; s/>$//')
 case "$_res" in
@@ -94,7 +106,14 @@ _rc=0; _run sleep verify || _rc=$?
 (rc $_rc); under an idle inhibitor its resume is never armed"
 grep -q 'never saw 1s of idle' "$T/stderr" || fail "the unarmed-resume
 verdict does not say why"
-: > "$SD/idle-seen"
+rm -f "$SD/.idle-seen"
+# A WAKER SECONDS OLD gets its 1s of idle before the verdict: a verify run in
+# the same second as the crossing must wait for the stamp, not fail on it.
+touch "$SD/.pid"
+( sleep 1; : > "$SD/.idle-seen" ) &
+_run sleep verify || fail "verify failed a waker whose 1s of idle arrived
+during the verify; a check run straight after the crossing reports a false
+FAIL (the VM's session-greeter.t does exactly that)"
 _run sleep verify || fail "verify failed a live waker that has armed"
 _run resume verify || fail "verify failed a live waker at the resume edge"
 
@@ -111,7 +130,7 @@ verdict does not say what is wrong"
 _run wake || fail "the wake edge failed"
 sleep 0.2
 _alive "$P" && fail "the wake edge left the waker (pid $P) running"
-[ ! -e "$SD/pid" ] && [ ! -e "$SD/idle-seen" ] \
+[ ! -e "$SD/.pid" ] && [ ! -e "$SD/.idle-seen" ] \
   || fail "the wake edge left the waker's state behind"
 _run wake verify || fail "a lit verify failed with no waker left"
 _rc=0; _run sleep verify || _rc=$?
@@ -135,7 +154,7 @@ _alive "$P" && fail "the waker survived its own resume"
 # armed its resume, and verify must not borrow the old stamp.
 _run sleep || fail "re-arming after the resume failed"
 P=$(_pid)
-: > "$SD/idle-seen"
+: > "$SD/.idle-seen"
 kill -KILL "$P"; sleep 0.2
 _run sleep || fail "re-arming over a killed waker failed"
 _rc=0; _run sleep verify || _rc=$?
@@ -145,7 +164,7 @@ _reap
 # --- neither path kills a stranger holding a recycled pid -----------------
 sleep 30 &
 S=$!
-printf '%s\n' "$S" > "$SD/pid"
+printf '%s\n' "$S" > "$SD/.pid"
 _run wake || fail "the wake edge failed over a recycled pid"
 _alive "$S" || fail "the wake edge killed a process that is not a waker"
 _res2=$(printf '%s' "$_res" | sed "s/$P/$S/g")
@@ -177,7 +196,7 @@ _rc=0; _run sleep || _rc=$?
 [ "$_rc" = 1 ] || fail "a waker that died at once was claimed (rc $_rc)"
 grep -q 'exited at once' "$T/stderr" || fail "the died-at-once failure does
 not say so"
-[ ! -e "$SD/pid" ] || fail "a dead waker's pid file was left behind"
+[ ! -e "$SD/.pid" ] || fail "a dead waker's pid file was left behind"
 
 # --- a captured tier does not wait on the waker -----------------------------
 cat > "$T/stub/swayidle" <<'EOF'

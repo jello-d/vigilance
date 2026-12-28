@@ -383,8 +383,8 @@ t wake-arm
 = wake-arm-waker-in-the-hooks-session
 f libexec/hooks/wake-arm
 t wake-arm
-- setsid sh -c "$_launch" "$_sd/$_name" \
-+ sh -c "$_launch" "$_sd/$_name" \
+- setsid sh -c "$_launch" "$_link" \
++ sh -c "$_launch" "$_link" \
 
 = wake-arm-wake-leaves-the-waker
 f libexec/hooks/wake-arm
