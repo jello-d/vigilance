@@ -137,6 +137,20 @@ fi
 [ "$_crc" = 0 ] || { cat "$T/check.out" >&2
   fail "check failed post-install"; }
 
+# THE RENDERED UNIT NAMES A PLUGIN THAT EXISTS. @PLUGINS@ was rendered as
+# $PREFIX/libexec in both modes, while a USER install puts the plugins inside
+# the payload, so vigilance-logind.service named a file nothing created. The
+# fleet's shared mode hid it; the VM tier, which installs in user mode, found
+# it. systemctl is a recorder here: `service` must not reach a real manager.
+mkdir -p "$T/nosysd"
+printf '#!/bin/sh\nexit 1\n' > "$T/nosysd/systemctl"
+chmod +x "$T/nosysd/systemctl"
+PATH="$T/nosysd:$PATH" run service >/dev/null 2>&1 \
+  || fail "service errored in the sandbox"
+_ex=$(sed -n 's/^ExecStart=//p' "$CFG/systemd/user/vigilance-logind.service")
+[ -x "$_ex" ] || fail "the rendered vigilance-logind.service runs '$_ex',
+which is not an executable file: the listener cannot start or restart"
+
 # AND IT MUST NOT REACH PAST ITS OWN SEAM. `check` used to test for
 # `~/.config/shapes` and WARN when it was absent. That tree belongs to the
 # INTEGRATOR (it carries mako and wallpaper config too) and nothing in this

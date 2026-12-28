@@ -98,6 +98,16 @@ _man=$_shr/man
 # silently: `_hooks_in` lists a hook only `if [ -x ]`, so a plugin that cannot
 # resolve its own dependency does not FAIL, it stops existing.
 _pay=$_shr/$PKG
+# WHERE THE PLUGINS ACTUALLY LAND, which is what @PLUGINS@ must name: the
+# copy (shared) install places libexec at the prefix, the user install
+# inside the payload. Rendering $PREFIX/libexec in both modes left a user
+# install's vigilance-logind.service naming a path nothing creates (found by
+# the VM tier, which installs in user mode; the fleet's shared mode hid it).
+if [ "${VIGILANCE_INSTALL_COPY:-0}" = 1 ]; then
+  _plugins=$_lib
+else
+  _plugins=$_pay/libexec
+fi
 
 # A SHAPE GUARD, because the next thing this path meets is `rm -rf`, and the
 # house rule is that no variable reaches that command unchecked. Keyed on SHAPE
@@ -450,7 +460,7 @@ do_install() {
 # all, which is why this stopped being a symlink.
 _render_unit() {   # <src> <dst>
   sed -e "s|@VIGILANT@|$_bin/vigilant|g" \
-      -e "s|@PLUGINS@|$_lib|g" "$1" > "$2.tmp" \
+      -e "s|@PLUGINS@|$_plugins|g" "$1" > "$2.tmp" \
     && mv -f "$2.tmp" "$2"
 }
 
