@@ -1202,7 +1202,22 @@ runcmd:
       _src=0
       _st=$(date +%s)
       echo "GUESTMARK: suite begin" > /dev/ttyS0 2>/dev/null || true
-      timeout -k 10 "${VIG_SUITE_TIMEOUT:-900}" sh test/run @FILTER@ || _src=$?
+      # THE RUNNER STANDS FOR THE LOGIN USER, who on a real box is in the
+      # `vigilant` group. Once the integrator step creates that group,
+      # setup.sh check rightly FAILs a running user outside it, so root joins
+      # it and the suite runs under `sg`, which puts the membership on the
+      # PROCESS (a usermod alone reaches only the next login).
+      _sg=
+      if getent group vigilant >/dev/null 2>&1; then
+        usermod -aG vigilant root
+        _sg=vigilant
+      fi
+      _suite="timeout -k 10 ${VIG_SUITE_TIMEOUT:-900} sh test/run @FILTER@"
+      if [ -n "$_sg" ]; then
+        sg "$_sg" -c "$_suite" || _src=$?
+      else
+        $_suite || _src=$?
+      fi
       echo "GUESTMARK: suite done rc=$_src" > /dev/ttyS0 2>/dev/null || true
       _el=$(( $(date +%s) - _st ))
       echo "suite: ${_el}s of a ${VIG_SUITE_TIMEOUT:-900}s bound"

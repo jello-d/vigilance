@@ -153,9 +153,13 @@ _vout=$(VIGILANCE_RECHECK=1 "$VIGILANT" verify sleep 2>&1) || _vrc=$?
 verify exited $_vrc. Nothing is fighting yet, so this is the tier failing on its
 own account and every later assertion would be about that instead:
 $_vout"
-case "${_vout:-}" in
-  *"1 checked"*|*"2 checked"*|*"3 checked"*) ;;
-  *) fail "unopposed, the sleep verify did not CHECK anything. It said:
+# AT LEAST ONE, read as a number: a fixed list of counts (1, 2 or 3) read
+# "4 checked" as nothing checked once the guest's integrator wiring added
+# dpms and wake-arm to the tier.
+_nck=$(printf '%s\n' "${_vout:-}" \
+  | sed -n 's/.*(\([0-9][0-9]*\) checked.*/\1/p' | tail -1)
+case "${_nck:-0}" in
+  0) fail "unopposed, the sleep verify did not CHECK anything. It said:
 $_vout
 A tier that declined or deferred cannot notice the fight this scenario is about,
 so every assertion below would be measuring silence. VIGILANCE_PERIPHERAL_EVERY
