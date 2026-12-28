@@ -1,0 +1,150 @@
+#!/bin/sh
+# wake-arm - arm a keypress wake before a screen goes dark, on wlroots.
+#
+# THE LADDER'S INVARIANT: nothing enters a dark state unless its way back is
+# armed. On X11 the server owns both input and blanking, so a keypress wakes a
+# DPMS-off screen for free. On wlroots the blanking is an external client's
+# (`dpms`, via wlopm), so the unblanking has to be one too, and something must
+# be listening for the keypress that asks for it.
+#
+# THE IDLE TIMER'S `resume` ARM IS NOT ENOUGH. swayidle runs `resume` only
+# after its OWN timeout fired, so it covers the dark screen it asked for
+# (src=blank) and nothing else. MEASURED 2026-12-28 on dragonfly: a hand-run
+# `vigilant go sleep` powered the panel off, every keypress went to swaylock
+# (a failed password in the journal), nothing crossed `wake`, and the box was
+# rebooted to get a screen back. A wedged idle timer strands a screen the same
+# way.
+#
+# SO THIS ARMS ITS OWN, at every dark crossing, whoever asked: a second
+# swayidle whose only timeout is 1s and whose `resume` is `go lock atmost`.
+# A DUPLICATE of the idle timer's resume is safe by construction: `atmost`
+# never descends, and the crossing lock serialises the two responders, the
+# shape swayidle-mgr's header measured on manifold. Arming regardless of the
+# source also keeps this free of the source vocabulary.
+#
+# IT RUNS UNDER ITS OWN NAME, through a link called `vigilance-wake`, so its
+# comm is not `swayidle`. swayidle-mgr's stop sweeps every `swayidle`, report
+# and swayidle-due read "the" idle timer's argv by that name, and tackup
+# restarts the idle timer when that argv differs: a second process answering
+# to the name would be taken for the timer by all of them.
+#
+# IT ENDS ITSELF after firing (its resume SIGKILLs its own pid, identity
+# checked), and the `wake` edge disarms it too, so a screen brought back some
+# other way (the display-on key, `rescue`) leaves nothing listening. SIGKILL,
+# not TERM: swayidle runs a pending `resume` on SIGTERM.
+#
+# WHAT IT CANNOT DO: an idle inhibitor (a playing video, even in a hidden
+# window) holds off the 1s timeout, and swayidle arms `resume` only after
+# that fires, so under an inhibitor a keypress still wakes nothing. The
+# timeout leaves a stamp, and VERIFY reports a waker that never saw its 1s
+# of idle, instead of passing a wake that cannot happen.
+#
+# Edges: a dark ACT arms (idempotent: a live waker is kept); `wake` ACT
+# disarms; a dark VERIFY asserts a live waker that has armed its resume; a
+# lit VERIFY asserts none is left.
+set -eu
+_self=$(readlink -f "$0")
+. "$(dirname "$_self")/../../lib/hook_lib"
+
+edge=${1:-${VIGILANCE_EDGE:-}}
+_kind=${VIGILANCE_KIND:-act}
+_intent=$(hook_intent "$edge")
+case "$_intent" in dark|lit) ;; *) exit 0 ;; esac
+
+_sd=${VIGILANCE_STATE_DIR:?wake-arm needs VIGILANCE_STATE_DIR}
+_pidf=$_sd/pid
+_seen=$_sd/idle-seen
+_name=vigilance-wake
+
+_live() {   # -> prints the live waker's pid, or returns 1
+  _wp=$(cat "$_pidf" 2>/dev/null || true)
+  case "$_wp" in '' | *[!0-9]*) return 1 ;; esac
+  _wc=$(cat "/proc/$_wp/comm" 2>/dev/null || true)
+  [ "$_wc" = "$_name" ] || return 1
+  printf '%s' "$_wp"
+}
+
+_disarm() {
+  if _wk=$(_live); then kill -KILL "$_wk" 2>/dev/null || true; fi
+  rm -f "$_pidf" "$_seen"
+}
+
+# --- lit: disarm, or check nothing is left listening ----------------------
+if [ "$_intent" = lit ]; then
+  if [ "$_kind" = verify ]; then
+    if _wk=$(_live); then
+      echo "wake-arm: a keypress waker (pid $_wk) outlived the dark rung" >&2
+      exit 1
+    fi
+    exit 0
+  fi
+  [ "$edge" = wake ] && _disarm
+  exit 0
+fi
+
+# --- dark --------------------------------------------------------------------
+# NO WAYLAND COMPOSITOR IS n/a: nothing here can listen for a keypress, and
+# nothing wlroots-shaped darkened the screen either (`dpms` declines the same
+# way). An X11 session wakes on input by itself.
+_sock=${WAYLAND_DISPLAY:-}
+case "$_sock" in
+  '') exit 78 ;;
+  /*) ;;
+  *) _sock=${XDG_RUNTIME_DIR:-/nonexistent}/$_sock ;;
+esac
+[ -S "$_sock" ] || exit 78
+
+if [ "$_kind" = verify ]; then
+  if ! _wk=$(_live); then
+    echo "wake-arm: the screen is dark and no keypress waker is armed;" \
+      "a keypress will not bring it back" >&2
+    exit 1
+  fi
+  if [ ! -e "$_seen" ]; then
+    echo "wake-arm: the keypress waker (pid $_wk) never saw 1s of idle," \
+      "so its resume is not armed (an idle inhibitor is held?)" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+if _live >/dev/null; then exit 0; fi
+
+# FAILED, not n/a, from here on: a compositor is reachable, so `dpms` can
+# power the screen off, and a waker that cannot be armed strands it.
+_si=$(command -v swayidle 2>/dev/null || true)
+if [ -z "$_si" ]; then
+  echo "wake-arm: swayidle is not installed; a dark screen here has no" \
+    "keypress wake" >&2
+  exit 1
+fi
+_vig=$(command -v vigilant 2>/dev/null || true)
+if [ -z "$_vig" ]; then
+  echo "wake-arm: vigilant is not on PATH; nothing to run on a keypress" >&2
+  exit 1
+fi
+
+rm -f "$_seen"
+ln -sf "$_si" "$_sd/$_name"
+# THE LAUNCHER EXECS, so $$ inside it is the waker's own pid, baked into the
+# resume as a literal; `setsid` with no fork keeps that pid, and leaves the
+# hook's process group so the runner's `timeout` cannot reach it. All three
+# descriptors closed: a captured tier waits for its pipe, not its hook.
+# shellcheck disable=SC2016
+_launch='p=$$; exec "$0" timeout 1 "touch \"$2\"" resume "$1;'\
+' [ \"\$(cat /proc/$p/comm 2>/dev/null)\" = \"$3\" ] && kill -KILL $p"'
+setsid sh -c "$_launch" "$_sd/$_name" \
+  "env VIGILANCE_SOURCE=wake-arm $_vig go lock atmost" "$_seen" "$_name" \
+  </dev/null >/dev/null 2>&1 &
+printf '%s\n' "$!" > "$_pidf"
+
+# A WAKER THAT DIED AT ONCE (no compositor after all, a broken binary) is the
+# stranding this exists to prevent, so look before claiming it.
+sleep 0.3
+if ! _live >/dev/null; then
+  rm -f "$_pidf"
+  echo "wake-arm: the keypress waker exited at once; a dark screen here" \
+    "has no keypress wake" >&2
+  exit 1
+fi
+exit 0

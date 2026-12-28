@@ -9,7 +9,7 @@
 # screen stayed lit, on the one session nobody is present to notice.
 #
 # WHY A SECOND HOOK BESIDE `dpms`. That one was ON-only when this was written
-# (powering a Wayfire output off destroyed views on the build of the day).
+# (an Nvidia crash on manifestor, wrongly carried to every box).
 # It now powers outputs off too, gated by the integrator's wiring; this one
 # gates on the compositor itself, which is what makes it greeter-safe.
 #

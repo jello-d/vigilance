@@ -20,10 +20,13 @@
 #
 # So where the platform can do it safely, this hook is both REDUNDANT and
 # INFERIOR, reaching the same darkness by a route input cannot undo, and wiring
-# it means taking on the ascent. Prefer the platform's mechanism. It exists
-# because one platform cannot: on the wlroots build this was written against,
-# powering an output off re-modesets and was observed to DESTROY VIEWS, so the
-# panel had to be darkened another way.
+# it means taking on the ascent. Prefer the platform's mechanism: on wlroots
+# that is `dpms` with `wake-arm`, the PRIMARY way a screen goes dark. This was
+# written when powering an output off crashed the Nvidia wlroots stack it was
+# found on, and the rule was wrongly carried to every box; it is a FALLBACK
+# for a box that excludes DPMS, and an extra beside it elsewhere. It is not
+# a power state: on dragonfly (2026-12-27) a wedged eDP link echoed every
+# write here while the panel stayed lit for nine hours.
 #
 # WHATEVER blanks the panel, something must arm the way back. See the invariant
 # in bin/vigilant: nothing may put the machine into a dark rung unless it arms

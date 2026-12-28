@@ -3,7 +3,7 @@
 # SWAY session only.
 #
 # WHY A SECOND HOOK BESIDE `dpms`. That one was ON-only when this was written
-# (powering a Wayfire output off destroyed views on the build of the day), so
+# (an Nvidia crash on manifestor, wrongly carried to every box), so
 # the greeter needed its own way down. `dpms` now powers outputs off too, and
 # reaches sway through wlopm, but its gate is the integrator's wiring, while
 # this one gates on the compositor itself and is already wired for greeters.

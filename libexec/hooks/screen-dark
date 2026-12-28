@@ -47,6 +47,11 @@
 # An output ddc-monitor put into a DDC power state is excused through its
 # record, because the framebuffer cannot see standby.
 #
+# DPMS IS THE PRIMARY MECHANISM, and DRM's connector `dpms` is its kernel
+# readback, so an output that reads Off is excused by the power state itself.
+# The backlight excuse is the FALLBACK's: it trusts a sysfs echo, which a
+# wedged eDP link once kept returning for nine hours over a lit panel.
+#
 # DEFENSE IN DEPTH, not a replacement. The per-device verifiers say WHICH
 # mechanism failed, which is what you need to fix it. This one says THAT the
 # machine is lying, which is what you need to know at all. Keep both.

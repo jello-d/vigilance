@@ -40,7 +40,8 @@ An invariant with no enforcing check is a wish. Both lists are given so the
 wishes are visible.
 
      1  nothing enters a dark rung unless its way back is armed
-        ddc-monitor.t (D6=02 only), dpms.t (a lit edge powers outputs on)
+        ddc-monitor.t (D6=02 only), dpms.t (a lit edge powers outputs on),
+        wake-arm.t (every dark crossing arms a keypress waker)
      2  a block may refuse to take the machine DOWN, never to bring it UP
         block.t, rescue.t
      3  a lock request may deepen the machine, never raise it
@@ -641,7 +642,19 @@ compositor (`dpms`, `sway-dpms`, `x11-dpms`), DDC standby (`ddc-monitor`),
 and their readbacks (wlopm, DRM's connector `dpms`, VCP D6). Which of those
 on which box is a tradeoff worth arguing; the backlight and `lock-blank` are
 not in that argument, only beside it. One DPMS off/on cycle also unstuck the
-wedged panel, so the right mechanism heals what the wrong one hid.
+wedged panel, so the right mechanism heals what the wrong one hid. So DPMS is
+the PRIMARY mechanism wherever it is wired, and the rest are fallbacks for a
+box that excludes it.
+
+A POWER STATE NEEDS ITS WAY BACK ARMED, and on wlroots that is not free: the
+compositor does not turn an output on for a keypress, an external client
+does. The idle timer's `resume` is armed only after its own timeout fired,
+so it covers the dark screen it asked for and nothing else. Measured on
+dragonfly 2026-12-28: a hand-run `go sleep` powered the panel off, the
+keypresses went to swaylock, nothing crossed `wake`, and the box was
+rebooted for a screen. `wake-arm` closes it at every dark crossing, whoever
+asked; it cannot close it under an idle inhibitor (the waker's 1s timeout
+never fires), and its verify says so rather than passing.
 
 THE SHORTFALL THIS LEAVES: a box where no power state is wired (manifestor's
 monitors offer no DDC standby and its Nvidia stack is not yet re-tested under

@@ -645,6 +645,17 @@ asleep nor locked.
 .B input
 the idle timer's resume arm, the ascent that gives a woken box its screen back.
 .TP
+.B wake\-arm
+the keypress waker the
+.B wake\-arm
+hook arms at every dark crossing, so a screen darkened by a caller other than
+the idle timer (a hand-run
+.BR "go sleep" )
+still wakes on input. A duplicate of
+.B input
+when both fire, and harmless: both ask
+.BR "go lock atmost" .
+.TP
 .B logind
 a
 .B Session.Lock

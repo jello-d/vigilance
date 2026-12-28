@@ -28,6 +28,10 @@ Ordered so the box is never worse off between steps.
 >   swaylock's. The WIRED name is still `10-swaylock`, which is the integrator's
 >   label for what it wired on a box that does run swaylock, so the paths below
 >   pair a current link name with a file name that has moved.
+> - **Section 1's inventory predates DPMS as the primary mechanism.** Wire
+>   `dpms` and `wake-arm` (machine scope) on every dark edge and `wake`,
+>   ahead of the rest; the backlight, DDC dimming and `lock-blank` are
+>   extras, or fallbacks on a box where DPMS is excluded (Nvidia).
 >
 > For what tackup wires today, read `vigilant plan` on the box: it prints every
 > scope, edge, tier and resolved target, and ends in a fingerprint that

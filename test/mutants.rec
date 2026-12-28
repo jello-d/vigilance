@@ -368,6 +368,36 @@ t dpms
 -     | awk -v want="$_want" 'NF >= 2 && $NF != want { print $1 }')
 +     | awk -v want="$_want" 'NF >= 2 && $NF == "off" { print $1 }')
 
+= wake-arm-kills-a-recycled-pid
+f libexec/hooks/wake-arm
+t wake-arm
+-   [ "$_wc" = "$_name" ] || return 1
++   :
+
+= wake-arm-verify-ignores-an-unarmed-resume
+f libexec/hooks/wake-arm
+t wake-arm
+-   if [ ! -e "$_seen" ]; then
++   if false; then
+
+= wake-arm-waker-in-the-hooks-session
+f libexec/hooks/wake-arm
+t wake-arm
+- setsid sh -c "$_launch" "$_sd/$_name" \
++ sh -c "$_launch" "$_sd/$_name" \
+
+= wake-arm-wake-leaves-the-waker
+f libexec/hooks/wake-arm
+t wake-arm
+-   [ "$edge" = wake ] && _disarm
++   :
+
+= wake-arm-waker-outlives-its-resume
+f libexec/hooks/wake-arm
+t wake-arm
+- ' [ \"\$(cat /proc/$p/comm 2>/dev/null)\" = \"$3\" ] && kill -KILL $p"'
++ ' [ \"\$(cat /proc/$p/comm 2>/dev/null)\" = \"$3\" ] && true"'
+
 = audit-calls-an-na-source-broken
 f bin/vigilant
 t audit

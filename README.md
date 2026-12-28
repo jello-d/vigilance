@@ -321,13 +321,18 @@ diagnostics.
 `libexec/` holds plugins that are **available and wired by nobody**.
 An integrator chooses which run on which edge, because that is policy:
 
-    hooks/ddc-monitor      real screen-off over DDC/CI (VCP D6), modeset-safe
-    hooks/dpms             power outputs off/on (wlroots, via wlopm)
-    hooks/panel-backlight  the built-in panel backlight
-    hooks/lock-blank       paint the LOCK SURFACE black, and restore it
-                           (declines where a sysfs backlight can do it)
+    hooks/dpms             power outputs off/on (wlroots, via wlopm): the
+                           PRIMARY way a screen goes dark
+    hooks/wake-arm         arm a keypress wake at every dark crossing, so
+                           a DPMS-off screen always has its way back
     hooks/sway-dpms        power outputs off/on (SWAY sessions only)
     hooks/x11-dpms         the same, in an X11 session (xset dpms)
+    hooks/ddc-monitor      real screen-off over DDC/CI (VCP D6), modeset-safe
+    hooks/panel-backlight  the built-in panel backlight (an extra, or the
+                           fallback where DPMS is excluded)
+    hooks/lock-blank       paint the LOCK SURFACE black, and restore it: the
+                           last resort, for a panel nothing can power down
+                           (declines where a sysfs backlight can do it)
     hooks/screen-dark      VERIFY the screen is actually dark (framebuffer
                            + backlight, per output; DDC standby via
                            ddc-monitor's record)
@@ -378,12 +383,20 @@ in use. logind's own power-key action is the integrator's to set to `ignore`.
 and fails if any other rule also matches the key, since acpid runs every match
 and a stock power-button rule shuts the machine down.
 
-`dpms` powers outputs off at a dark rung and on at a lit one. It was ON-only
-while powering an output off destroyed views on an older Wayfire/wlroots build
-(and still may on an Nvidia stack): the gate for such a box is the WIRING, so
-an integrator that does not trust DPMS there leaves `dpms` out of `sleep.d`
-and keeps it on `wake.d`, where it is also the recovery for an output
-something else switched off.
+**DPMS is the primary mechanism.** `dpms` powers outputs off at a dark rung
+and on at a lit one, and `wake-arm` goes with it: on wlroots nothing but an
+external client turns an output back on, so every dark crossing arms a
+keypress waker (a second swayidle, named `vigilance-wake`, whose resume is
+`go lock atmost`). The idle timer's own `resume` covers only the dark screen
+it asked for; a hand-run `go sleep` once stranded a powered-off panel.
+
+The fallbacks, in order: DDC standby (`ddc-monitor`) where a monitor offers
+it, the backlight (`panel-backlight`), and last `lock-blank`, for a panel
+that can be neither powered down nor dimmed to black. `dpms` was ON-only
+while powering an output off crashed the Nvidia wlroots stack on manifestor;
+the gate for such a box is the WIRING, so an integrator that does not trust
+DPMS there leaves `dpms` out of `sleep.d` and keeps it on `wake.d`, where it
+is also the recovery for an output something else switched off.
 
 `locker-up` is the `lock` edge's missing partner. The framework's rule is that
 for every hook which acts, a paired hook asserts it took effect, and the most
@@ -421,9 +434,9 @@ Wayland compositor, or none:
     ddc-monitor  panel-backlight  kbd-backlight  mute-leds
     logind-hint  journal  logind-sleep-audit  phantom-guard
 
-Only `dpms` is compositor-bound (`wlopm`, so wlroots), alongside the swaylock
-provider and the swayidle `due` hook. Those are plugins precisely so another
-environment can swap them.
+Only `dpms` and `wake-arm` are compositor-bound (wlroots, via `wlopm` and
+swayidle), alongside the swaylock provider and the swayidle `due` hook.
+Those are plugins precisely so another environment can swap them.
 
 **The rule that decides whether a screen hook helps or hurts:**
 
@@ -516,19 +529,21 @@ explicitly unblank. Hence:
 - **Dark means POWERED DOWN, not hidden.** A backlight at 0 and a black lock
   surface leave the panel powered and are verified by reading back the layer
   that was written; a wedged eDP link echoed every backlight write while the
-  panel stayed lit for nine hours. Wire `dpms` (or `ddc-monitor` standby)
-  wherever it is safe, and treat the backlight and `lock-blank` as extras.
+  panel stayed lit for nine hours. Wire `dpms` and `wake-arm` (or
+  `ddc-monitor` standby) wherever it is safe, and treat the backlight and
+  `lock-blank` as extras there and as fallbacks only where DPMS is excluded.
 
 Which is one invariant, enforced in `bin/vigilant` and worth stating plainly:
 
 > **Nothing may put the machine into a dark rung unless it arms its own way
 > back.**
 
-Every dark descent that actually runs comes from a swayidle pairing its
-`timeout` with a `resume`, so activity brings the screen back. `vigilant
-enforce` refuses to FORCE a descent into a dark rung for the same reason. The
-blackouts in this suite's history were all one bug in different clothes:
-something went dark by a route with nothing armed to undo it.
+The idle timer's dark descent pairs its `timeout` with a `resume`, so
+activity brings the screen back; any OTHER caller of a dark rung (a hand-run
+`go sleep`) gets its way back from `wake-arm`, wired on the dark edges.
+`vigilant enforce` refuses to FORCE a descent into a dark rung for the same
+reason. The blackouts in this suite's history were all one bug in different
+clothes: something went dark by a route with nothing armed to undo it.
 
 ## systemd owns the lock's lifetime
 

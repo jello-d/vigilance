@@ -12,9 +12,10 @@
 # reads like coverage.
 #
 # WHAT IS ACTUALLY AT STAKE HERE. `sway-dpms` is wired in MACHINE scope, which
-# means it is offered to the greeter AND to the user session alike, and in a
-# Wayfire session powering an output off re-modesets and was observed to DESTROY
-# VIEWS. The hook's own header rests the entire safety of that wiring on one
+# means it is offered to the greeter AND to the user session alike, and a
+# Wayfire session must get its outputs from `dpms`, which its integrator gates
+# per box (powering an output off crashed manifestor's Nvidia stack). The
+# hook's own header rests the entire safety of that wiring on one
 # sentence:
 #
 #     "SELF-LIMITING BY CONSTRUCTION. The gate is the tool: `swaymsg` can only
@@ -120,7 +121,7 @@ nothing about Wayfire"
 _ipc=$(ls "$_vrun"/sway-ipc.* 2>/dev/null | head -1 || true)
 [ -z "$_ipc" ] || fail "there is a sway IPC socket in the WAYFIRE session's
 runtime dir ($_ipc). swaymsg would reach it, so the gate this file exists to
-verify is open and the hook could act where an output off destroys views"
+verify is open and the hook could act in a session it does not own"
 
 # --- 2. THE WAYFIRE SESSION'S ENVIRONMENT, BUILT NOT INHERITED --------------
 # `env -u SWAYSOCK` is the load-bearing word. This scenario's own environment

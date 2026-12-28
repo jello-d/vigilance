@@ -13,9 +13,12 @@
 # reads) comes from the compositor and the kernel, not from the panel's
 # brightness register. One off/on cycle also UNSTUCK that wedged panel.
 #
-# THIS HOOK WAS ON-ONLY FOR A REASON THAT NO LONGER HOLDS where it is wired:
-# on the wlroots/Wayfire build of 2026-09 (and on manifestor's Nvidia stack),
-# powering an output off re-modesets and was observed to DESTROY VIEWS.
+# THIS HOOK WAS ON-ONLY FOR A REASON THAT NEVER HELD where it is wired. It
+# was measured on manifestor's Nvidia wlroots stack (tackup 78d0427,
+# 2026-06-24: the output-disable path crashes on CRTC modeset), where the
+# same commit kept `wlopm --off` on the laptop as "safe on Intel"; moving the
+# code into this package in 2026-08 carried it to every box as "powering an
+# output off re-modesets and destroys views".
 # Re-tested on dragonfly (xe, Wayfire with the scale-clamp patch) on
 # 2026-12-28: 20 of 20 off/on cycles kept wayfire's pid and every view.
 #

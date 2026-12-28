@@ -4,9 +4,9 @@
 # is the integrator's call (symlink it into <edge>.d/).
 #
 # WHY DDC AND NOT DPMS: setvcp is an out-of-band I2C command to the monitor's
-# OWN scaler, not a compositor connector change, so it does NOT trigger the
-# wlroots re-modeset that destroys views on this Wayfire build. Connector
-# cycling (wlopm/DPMS) is the unsafe path here; DDC is not. This is also the
+# OWN scaler, not a compositor connector change, so it does NOT take the
+# Nvidia wlroots output-disable path that crashed on manifestor. Where
+# connector cycling (wlopm/DPMS) is unsafe, DDC is not. This is also the
 # only way to genuinely power a panel down: painting the lock surface black
 # leaves a non-OLED backlight fully lit (a lit black screen, no real saving).
 #

@@ -2,8 +2,8 @@
 # test/dpms.t - dark at the right level, in BOTH directions, and nothing else.
 #
 # `dpms` powers outputs OFF at a dark rung and ON at a lit one. It was ON-only
-# while powering an output off destroyed views on an older Wayfire/wlroots
-# build; that no longer reproduces where it is wired (20 of 20 cycles kept
+# because powering an output off crashed manifestor's Nvidia wlroots stack;
+# that does not reproduce where it is wired (20 of 20 cycles kept
 # every view on dragonfly), and the gate for a box where it might is the
 # integrator's WIRING, not this hook. So what is asserted now is the shape:
 # each direction does its own half and never the other's, an edge with no

@@ -9,6 +9,11 @@
 # panel with no DPMS standby (an OLED that advertises no D6=02) the hardware
 # path can only DIM, measured on an AW2725Q: brightness 0 is dim, not black.
 #
+# THE LAST RESORT. Where the outputs can be powered down (`dpms`, DDC
+# standby) that is the mechanism and this is not wired; it is for a panel that
+# can be neither powered down nor dimmed to black (manifestor, whose Nvidia
+# stack excludes DPMS and whose monitors offer no DDC standby).
+#
 # So the locker has to repaint, and swaylock is patched with a two-signal
 # control interface for exactly that:
 #
