@@ -21,12 +21,30 @@
 set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/scenario_lib"
+# A BASE EVERY ACCOUNT CAN TRAVERSE, pinned rather than inherited. The cases
+# below are about which components the GREETER can walk, so the ancestors of
+# $T are part of the fixture. A caller's TMPDIR is a host fact: an agent shell
+# with TMPDIR=/tmp/mktemp/<user> (0700) made every hook here unreachable, and
+# the ordering case failed on a `!` the code was right to print.
+TMPDIR=/tmp; export TMPDIR
 scenario_init plan
 
 # EVERY COMPONENT of the path is walked, and mktemp gives 0700, so without
 # this the entire fixture is unreachable and every case below passes or fails
 # for a reason that has nothing to do with the code under test.
 chmod 755 "$T"
+# THE PRECONDITION, asserted: no ancestor of $T may deny the greeter
+# traversal, or every case below is about the fixture, not the code.
+_anc=${T%/*}
+while [ -n "$_anc" ]; do
+  case "$(stat -L -c %A "$_anc")" in
+    *x | *t) ;;
+    *) fail "$_anc is not traversable by other users, so the greeter
+stand-in cannot reach anything under $T and no reachability case can mean
+anything" ;;
+  esac
+  _anc=${_anc%/*}
+done
 
 # `nobody` stands in for the greeter: it exists on every Linux, it owns none of
 # the fixture and shares no group with it, which is exactly the relationship
