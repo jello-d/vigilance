@@ -62,9 +62,20 @@ $_left"
 done
 grep -q "ExecStart=$PREFIX/bin/vigilant " "$USR/vigilance-enforce.service" \
   || fail "@VIGILANT@ did not render to the prefix this install actually used"
+# THE PLUGIN TREE DEPENDS ON THE MODE, and this once asserted the wrong one:
+# a USER install keeps its plugins in the payload, so $PREFIX/libexec (which
+# it expected) is a path nothing creates. The copy (shared) install is the
+# one that places libexec at the prefix.
+grep -q "ExecStart=$PREFIX/share/vigilance/libexec/triggers/logind-lock" \
+  "$USR/vigilance-logind.service" \
+  || fail "@PLUGINS@ did not render to a user install's plugin tree (the
+payload): $(grep ExecStart "$USR/vigilance-logind.service")"
+VIGILANCE_INSTALL_COPY=1 _run service >/dev/null
 grep -q "ExecStart=$PREFIX/libexec/triggers/logind-lock" \
   "$USR/vigilance-logind.service" \
-  || fail "@PLUGINS@ did not render to this install's plugin tree"
+  || fail "@PLUGINS@ did not render to a copy install's plugin tree
+($PREFIX/libexec): $(grep ExecStart "$USR/vigilance-logind.service")"
+_run service >/dev/null   # back to the user render the cases below expect
 
 # --- a RENDERED unit is a real file, not a symlink --------------------------
 # It cannot be a link: a link cannot be substituted. This is the property that
