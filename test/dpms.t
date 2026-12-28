@@ -1,16 +1,14 @@
 #!/bin/sh
-# test/dpms.t - the ASYMMETRY IS THE SAFETY RULE, so assert it.
+# test/dpms.t - dark at the right level, in BOTH directions, and nothing else.
 #
-# `dpms` re-asserts outputs ON and must NEVER turn one off: on this Wayfire /
-# wlroots build, powering an output off is a connector change that re-modesets
-# and was observed to DESTROY VIEWS. The hook's own header warns, in capitals,
-# that a future reader must not "complete" the half-implemented-looking thing
-# into an off-switch.
-#
-# A WARNING IN A COMMENT IS NOT A GUARD. That is the lesson this project keeps
-# paying for: the `vigilant` group requirement was a comment, the exit-code
-# contract was a comment, and `audit covers it` was a comment. So the property
-# is asserted mechanically, and anyone adding an `--off` breaks this test.
+# `dpms` powers outputs OFF at a dark rung and ON at a lit one. It was ON-only
+# while powering an output off destroyed views on an older Wayfire/wlroots
+# build; that no longer reproduces where it is wired (20 of 20 cycles kept
+# every view on dragonfly), and the gate for a box where it might is the
+# integrator's WIRING, not this hook. So what is asserted now is the shape:
+# each direction does its own half and never the other's, an edge with no
+# intent does nothing, a verify only reads, and a decline at a dark edge is
+# 78 so a tier where nothing darkened cannot read as one that did.
 #
 # STUBBING wlopm IS WITHIN THE RULES. The substrate rule is that actuators may
 # be stubbed and the TRUST ROOT may not: a stubbed `systemctl` lies about system
@@ -54,36 +52,42 @@ _intent() {
   esac
 }
 
-# --- THE SAFETY PROPERTY: no edge, in any direction, ever powers an output off
-: > "$CALLS"
-_stub_wlopm "DP-1 on
+# --- each direction does its OWN half and never the other's ---------------
+for _e in sleep suspend resume; do
+  : > "$CALLS"
+  _stub_wlopm "DP-1 on
 DP-2 on"
-for _e in lock unlock sleep wake suspend resume; do
-  _run "$_e" || fail "dpms exited non-zero on the '$_e' edge"
+  _run "$_e" || fail "dpms failed on the dark '$_e' edge"
+  grep -qx -- "--off \*" "$CALLS" || fail "dpms did not power every output off
+on the dark '$_e' edge (calls: $(cat "$CALLS"))"
+  ! grep -q -- "--on" "$CALLS" || fail "dpms issued --on at a dark edge"
 done
-if grep -q -- "--off" "$CALLS" 2>/dev/null; then
-  printf 'calls:\n%s\n' "$(cat "$CALLS")" >&2
-  fail "dpms issued a wlopm --off. On this wlroots build that is a connector
-change which re-modesets and can destroy every view in the session. The
-asymmetry (ON only, never OFF) is the whole safety property of this hook and it
-must not be 'completed' into a symmetric one"
-fi
+for _e in wake; do
+  : > "$CALLS"
+  _run "$_e" || fail "dpms failed on wake"
+  grep -qx -- "--on \*" "$CALLS" || fail "dpms did not assert outputs ON at a
+lit edge, so the way back from a dark rung does nothing"
+  ! grep -q -- "--off" "$CALLS" || fail "dpms issued --off at a lit edge"
+done
 
-# --- the LIT half is actually done, or the hook is decorative ---------------
-# The other way to pass the assertion above is to do nothing at all, which would
-# be just as broken: this hook IS the cheap idempotent recovery for an output
-# something outside vigilance switched off.
+# --- lock and unlock ACT on nothing: their intent is a verify-only one ------
+# Powering outputs off at `lock` would blank a screen the user may still be
+# reading the lock prompt on; on at `unlock` belongs to wake's ascent.
 : > "$CALLS"
-_run wake || fail "dpms failed on wake"
-grep -q -- "--on" "$CALLS" \
-  || fail "dpms did not assert outputs ON at a lit edge, so the recovery path
-that justifies wiring it at all does nothing"
+for _e in lock unlock; do
+  _run "$_e" || fail "dpms failed acting on '$_e'"
+done
+[ ! -s "$CALLS" ] || fail "dpms wrote to the compositor on lock/unlock:
+$(cat "$CALLS")"
 
-# --- a DARK edge does nothing, rather than something harmless --------------
-: > "$CALLS"
-_run sleep || fail "dpms failed on sleep"
-[ ! -s "$CALLS" ] || fail "dpms called wlopm on a dark edge; darkness belongs to
-the backlight and DDC hooks, which reach it without a modeset"
+# --- a wlopm that fails while the compositor answers is a FAILURE ----------
+mkdir -p "$T/stub"
+printf '#!/bin/sh\n[ $# -eq 0 ] && { echo "DP-1 on"; exit 0; }\nexit 1\n' \
+  > "$T/stub/wlopm"
+chmod +x "$T/stub/wlopm"
+_rc=0; _run sleep || _rc=$?
+[ "$_rc" = 1 ] || fail "dpms exited $_rc when wlopm --off failed against a
+reachable compositor; that is a mechanism that did not act, not n/a"
 
 # --- VERIFY reads the listing back, and an `off` output at a lit rung is drift
 : > "$CALLS"
@@ -101,6 +105,19 @@ _stub_wlopm "DP-1 on
 DP-2 on"
 _run lock verify || fail "dpms verify failed with all outputs on"
 
+# --- at a DARK rung an output still ON is the drift -------------------------
+: > "$CALLS"
+_stub_wlopm "DP-1 off
+DP-2 on"
+if _run sleep verify; then
+  fail "dpms verify passed at a dark rung with DP-2 still on"
+fi
+grep -q 'DP-2' "$T/stderr" || fail "dpms verify did not name the lit output"
+_stub_wlopm "DP-1 off
+DP-2 off"
+_run sleep verify || fail "dpms verify failed with every output off at sleep"
+[ ! -s "$CALLS" ] || fail "dpms verify WROTE to the compositor at a dark rung"
+
 # --- NO REACHABLE COMPOSITOR IS n/a, NOT FAILURE ---------------------------
 # These hooks also run in MACHINE scope, where the greeter's session may not be
 # ours to talk to. A hook that failed there would alert on every greeter edge,
@@ -110,6 +127,10 @@ printf '#!/bin/sh\nexit 1\n' > "$T/stub/wlopm"
 chmod +x "$T/stub/wlopm"
 _run wake || fail "dpms treated an unreachable compositor as a FAILURE; a
 device that will not answer is absent, not drift"
+
+_rc=0; _run sleep || _rc=$?
+[ "$_rc" = 78 ] || fail "dpms exited $_rc at a dark edge with no reachable
+compositor; it darkened nothing, so it must decline (78), not confirm (0)"
 
 # An empty listing is the same case: talking to something that reports no
 # outputs is not a compositor we can act on.

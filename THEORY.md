@@ -40,7 +40,7 @@ An invariant with no enforcing check is a wish. Both lists are given so the
 wishes are visible.
 
      1  nothing enters a dark rung unless its way back is armed
-        ddc-monitor.t (D6=02 only), dpms.t (never `wlopm --off`)
+        ddc-monitor.t (D6=02 only), dpms.t (a lit edge powers outputs on)
      2  a block may refuse to take the machine DOWN, never to bring it UP
         block.t, rescue.t
      3  a lock request may deepen the machine, never raise it
@@ -622,6 +622,31 @@ silent fallback is how the original choice went unexamined. Held down in
 screen-dark.t by a fixture that can express DIVERGENCE, which is the thing the
 old cases could not do: they wrote only `brightness`, so every one of them
 passed with the defect present.
+
+### Dark means POWERED DOWN, not hidden
+
+A backlight at 0 and a painted-black surface are the same kind of answer:
+the panel stays powered, the link stays up, the compositor keeps scanning
+out, and only the picture is hidden. On an LCD the backlight is at least a
+real lamp; on an OLED driven over AUX it is one more command down the link.
+Each is verified by reading back the layer it wrote, so when that layer lies
+nothing can tell. Measured on dragonfly 2026-12-27: the eDP link wedged (a
+Panel Replay state the driver could not decode), the panel ignored every
+backlight write, `actual_brightness` echoed each one, and the screen sat lit
+for nine hours at `sleep` with every verifier green. "What the hardware
+reports" (the section above) was the driver's echo, not the panel.
+
+So the right level is the display's own power state: DPMS from the
+compositor (`dpms`, `sway-dpms`, `x11-dpms`), DDC standby (`ddc-monitor`),
+and their readbacks (wlopm, DRM's connector `dpms`, VCP D6). Which of those
+on which box is a tradeoff worth arguing; the backlight and `lock-blank` are
+not in that argument, only beside it. One DPMS off/on cycle also unstuck the
+wedged panel, so the right mechanism heals what the wrong one hid.
+
+THE SHORTFALL THIS LEAVES: a box where no power state is wired (manifestor's
+monitors offer no DDC standby and its Nvidia stack is not yet re-tested under
+DPMS) still darkens below the line, and `screen-dark`'s backlight excuse is a
+claim about what was asked there, not about what the panel emits.
 
 ### Ruled out, with the measurement
 

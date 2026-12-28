@@ -350,6 +350,24 @@ t dpms
 -   exit 78
 +   exit 0
 
+= dpms-dark-rung-powers-outputs-on
+f libexec/hooks/dpms
+t dpms
+-   dark) _want=off ;;
++   dark) _want=on ;;
+
+= dpms-dark-decline-reads-as-done
+f libexec/hooks/dpms
+t dpms
+- [ "$_want" = off ] && _na=78
++ [ "$_want" = off ] && _na=0
+
+= dpms-verify-only-sees-off-outputs
+f libexec/hooks/dpms
+t dpms
+-     | awk -v want="$_want" 'NF >= 2 && $NF != want { print $1 }')
++     | awk -v want="$_want" 'NF >= 2 && $NF == "off" { print $1 }')
+
 = audit-calls-an-na-source-broken
 f bin/vigilant
 t audit

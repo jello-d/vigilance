@@ -2,11 +2,11 @@
 # sway-dpms - power the outputs off at a dark rung, and on at a lit one, in a
 # SWAY session only.
 #
-# WHY A SECOND HOOK AND NOT A CHANGE TO `dpms`. That one is ON-only and must
-# stay so: it is written for the Wayfire user session, where powering an output
-# off re-modesets and was observed to DESTROY VIEWS. test/dpms.t asserts
-# mechanically that no edge ever issues an off there, and that assertion is not
-# being weakened. This is a different hook for a different compositor.
+# WHY A SECOND HOOK BESIDE `dpms`. That one was ON-only when this was written
+# (powering a Wayfire output off destroyed views on the build of the day), so
+# the greeter needed its own way down. `dpms` now powers outputs off too, and
+# reaches sway through wlopm, but its gate is the integrator's wiring, while
+# this one gates on the compositor itself and is already wired for greeters.
 #
 # WHY THE GREETER NEEDS IT. A greeter has no locker, so `lock-blank` has nothing
 # to signal, and on a panel that advertises no DPMS standby `ddc-monitor` can
@@ -18,8 +18,8 @@
 # SELF-LIMITING BY CONSTRUCTION. The gate is the tool: `swaymsg` can only talk
 # to sway, so in a Wayfire session it simply fails and this declines. That is
 # what makes the hook safe to wire in MACHINE scope, where it is offered to the
-# greeter and the user session alike: the one it must not act in cannot answer
-# it. There is no host list to keep in sync and no way to get the answer wrong.
+# greeter and the user session alike: a session it was not written for cannot
+# answer it. There is no host list to keep in sync.
 #
 # DPMS IS A COMPOSITOR-SIDE BLANK, not a monitor power state: it stops scanout
 # and the panel enters its own standby. It does NOT write VCP D6, so it cannot

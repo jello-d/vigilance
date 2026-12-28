@@ -8,11 +8,10 @@
 # signals a locker a greeter does not have. So the keyboard went dark and the
 # screen stayed lit, on the one session nobody is present to notice.
 #
-# WHY A SECOND HOOK RATHER THAN CHANGING `dpms`. That one is ON-only and stays
-# so: it is written for the Wayfire user session where powering an output off
-# re-modesets and was observed to DESTROY VIEWS, and test/dpms.t asserts
-# mechanically that no edge ever issues an off there. This is a different hook
-# for a different compositor, and that assertion is untouched.
+# WHY A SECOND HOOK BESIDE `dpms`. That one was ON-only when this was written
+# (powering a Wayfire output off destroyed views on the build of the day).
+# It now powers outputs off too, gated by the integrator's wiring; this one
+# gates on the compositor itself, which is what makes it greeter-safe.
 #
 # SELF-LIMITING BY CONSTRUCTION, which is the design point. The gate IS the
 # tool: swaymsg can only talk to sway, so in a Wayfire session the hook simply

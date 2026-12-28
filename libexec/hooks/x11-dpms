@@ -3,10 +3,8 @@
 # session only.
 #
 # THE THIRD HOOK FOR ONE QUESTION, and the count is the point rather than an
-# embarrassment: `dpms` is wlopm and deliberately ON-only (powering an output
-# off on the Wayfire build this package was written for re-modesets and was
-# observed to DESTROY VIEWS, which test/dpms.t asserts mechanically and is not
-# being weakened); `sway-dpms` is swaymsg; this is `xset`. One rung, three
+# embarrassment: `dpms` is wlopm (wlroots compositors), `sway-dpms` is
+# swaymsg, this is `xset`. One rung, three
 # mechanisms, no shared code, which is what the framework/plugin boundary is
 # FOR. If this file needed the runner to change, the boundary would be in the
 # wrong place.

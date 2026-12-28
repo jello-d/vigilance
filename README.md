@@ -322,7 +322,7 @@ diagnostics.
 An integrator chooses which run on which edge, because that is policy:
 
     hooks/ddc-monitor      real screen-off over DDC/CI (VCP D6), modeset-safe
-    hooks/dpms             re-assert outputs ON; never turns one off
+    hooks/dpms             power outputs off/on (wlroots, via wlopm)
     hooks/panel-backlight  the built-in panel backlight
     hooks/lock-blank       paint the LOCK SURFACE black, and restore it
                            (declines where a sysfs backlight can do it)
@@ -378,9 +378,12 @@ in use. logind's own power-key action is the integrator's to set to `ignore`.
 and fails if any other rule also matches the key, since acpid runs every match
 and a stock power-button rule shuts the machine down.
 
-`dpms` is deliberately asymmetric: it issues `wlopm --on` and **never** turns an
-output off, because on wlroots that is a connector change which re-modesets and
-can destroy views. The asymmetry is the safety rule.
+`dpms` powers outputs off at a dark rung and on at a lit one. It was ON-only
+while powering an output off destroyed views on an older Wayfire/wlroots build
+(and still may on an Nvidia stack): the gate for such a box is the WIRING, so
+an integrator that does not trust DPMS there leaves `dpms` out of `sleep.d`
+and keeps it on `wake.d`, where it is also the recovery for an output
+something else switched off.
 
 `locker-up` is the `lock` edge's missing partner. The framework's rule is that
 for every hook which acts, a paired hook asserts it took effect, and the most
@@ -502,16 +505,19 @@ explicitly unblank. Hence:
   can only dim. So a greeter's sleep edge killed the keyboard and left the
   screen lit, on the session nobody is present to notice. The gate is the tool:
   `swaymsg` only talks to sway, so in a Wayfire session, which gets the same
-  machine hooks, and where powering an output off destroys views, it simply
-  cannot act and declines. `dpms` stays ON-only and untouched.
+  machine hooks, it simply cannot act and declines. `dpms` (wlopm) reaches sway
+  too, so a box wiring both darkens a sway greeter twice, harmlessly.
 
 - **`ddc-monitor` is not redundant with anything, and cannot be undone by
   input.** It speaks I2C to the monitor's own scaler, which no compositor and
   no X server can do: DPMS drops the video signal and leaves the panel to
   decide what that means. The corollary is that a keypress never reaches the
   monitor, so wiring it means the ascent must be armed by something.
-- **`dpms` is ON-only and must stay that way.** Do not complete it into an
-  off-switch; see its header for the crash that asymmetry avoids.
+- **Dark means POWERED DOWN, not hidden.** A backlight at 0 and a black lock
+  surface leave the panel powered and are verified by reading back the layer
+  that was written; a wedged eDP link echoed every backlight write while the
+  panel stayed lit for nine hours. Wire `dpms` (or `ddc-monitor` standby)
+  wherever it is safe, and treat the backlight and `lock-blank` as extras.
 
 Which is one invariant, enforced in `bin/vigilant` and worth stating plainly:
 

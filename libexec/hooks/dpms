@@ -1,38 +1,46 @@
 #!/bin/sh
-# dpms - re-assert the compositor's outputs ON, and NEVER turn them off.
+# dpms - power the compositor's outputs OFF at a dark rung and ON at a lit
+# one, through wlr-output-power-management (wlopm, so wlroots compositors).
 #
-# ASYMMETRIC BY HARDWARE NECESSITY, and the asymmetry IS the safety rule:
+# THIS IS DARK AT THE RIGHT LEVEL. A backlight at 0 and a black lock surface
+# only HIDE the picture: the panel stays powered, the link stays up, the
+# compositor keeps scanning out, and each is verified by reading back the
+# same layer that was written. On dragonfly the eDP link wedged (Panel
+# Replay; `_hw-dragonfly.md`) so the panel ignored every backlight write
+# while sysfs echoed it, and the screen sat lit for nine hours at `sleep`
+# with every check green. DPMS stops scanout and powers the output down, and
+# its readback (`wlopm`, and DRM's own connector `dpms`, which screen-dark
+# reads) comes from the compositor and the kernel, not from the panel's
+# brightness register. One off/on cycle also UNSTUCK that wedged panel.
 #
-#   lit   -> wlopm --on '*'
-#   dark  -> NOTHING. Darkness belongs to the backlight and DDC hooks, which
-#            reach it without a modeset.
+# THIS HOOK WAS ON-ONLY FOR A REASON THAT NO LONGER HOLDS where it is wired:
+# on the wlroots/Wayfire build of 2026-09 (and on manifestor's Nvidia stack),
+# powering an output off re-modesets and was observed to DESTROY VIEWS.
+# Re-tested on dragonfly (xe, Wayfire with the scale-clamp patch) on
+# 2026-12-28: 20 of 20 off/on cycles kept wayfire's pid and every view.
 #
-# WHY WIRE IT AT ALL when nothing here turns an output off: precisely because
-# nothing does. If an output IS off, something outside vigilance did it (the
-# compositor's own idle, a kernel DPMS, a wedge), and this is the cheap
-# idempotent re-assert that brings it back. A no-op on a healthy ascent, the
-# recovery that matters on a broken one.
+# THE GATE IS THE WIRING, NOT A KNOB. A box darkens by DPMS only if its
+# integrator wires this hook into sleep.d; a box where DPMS is still unsafe
+# (manifestor) simply does not, and keeps the lit-edge wiring below. A knob
+# would reach vigilant through each CALLER's environment (swayidle, the
+# logind trigger, the sleep units), and a safety opt-out that one caller
+# lacks is not an opt-out.
 #
-# DO NOT "FIX" THIS TO TURN OUTPUTS OFF. A reader seeing a half-implemented
-# hook and completing it would reintroduce a session-killing crash. Two reasons:
-#   1. wlopm is wlroots-only, so an off here would be silently inert elsewhere.
-#   2. on the wlroots build this was written against, powering an output off
-#      re-modesets and was observed to DESTROY VIEWS. panel-power never called
-#      wlopm at all for that reason, naming it only as the thing to avoid.
-#
-# THE SECOND REASON MAY BE STALE, so check before acting on it: that observation
-# PREDATES the scale-clamp patch this platform now carries, which fixes a
-# SIGABRT on a re-enabled output taking scale 0 from an unapplied
-# output-management head, plausibly the same crash. If DPMS-off proves safe now,
-# the right move is to BLANK via DPMS, where the input stack restores it for
-# free, rather than making this hook turn things off.
+# THE LIT HALF IS ALSO THE RECOVERY for an output something outside vigilance
+# switched off (the compositor's own idle, a kernel DPMS, a wedge): the cheap
+# idempotent re-assert, a no-op on a healthy ascent. The way back from a
+# dark rung is armed by wiring this into wake.d, which every box has.
 set -eu
-
 _self=$(readlink -f "$0")
 . "$(dirname "$_self")/../../lib/hook_lib"
 
 edge=${1:-${VIGILANCE_EDGE:-}}
-[ "$(hook_intent "$edge")" = lit ] || exit 0
+_intent=$(hook_intent "$edge")
+case "$_intent" in
+  dark) _want=off ;;
+  lit)  _want=on ;;
+  *)    exit 0 ;;
+esac
 
 # 78, NOT 0. "wlopm is not installed here" and "I did the work" were the
 # same exit code until the n/a contract; exit 0 launders a mechanism that
@@ -43,26 +51,34 @@ if ! command -v wlopm >/dev/null 2>&1; then
 fi
 
 # NO REACHABLE COMPOSITOR IS n/a, NOT FAILURE. These hooks also run in machine
-# scope, where the greeter's session may not be ours to talk to, and a hook that
-# failed there would raise an alert on every greeter edge. Same discipline as
-# ddc-monitor: a device that will not answer is absent, not drift. A plain
-# `wlopm` lists outputs and is the cheapest probe for "can we talk at all".
-_state=$(wlopm 2>/dev/null) || exit 0
-[ -n "$_state" ] || exit 0
+# scope, where the greeter's session may not be ours to talk to, and a hook
+# that failed there would raise an alert on every greeter edge. Same
+# discipline as ddc-monitor: a device that will not answer is absent, not
+# drift. A plain `wlopm` lists outputs: the cheapest "can we talk at all".
+# 78 at a DARK edge, where declining means nothing here darkened the screen
+# and the tier must not count it as confirmed; 0 at a lit one, as before,
+# where an unreachable compositor has nothing switched off to bring back.
+_na=0
+[ "$_want" = off ] && _na=78
+_state=$(wlopm 2>/dev/null) || exit "$_na"
+[ -n "$_state" ] || exit "$_na"
 
 # VERIFY reads the listing back instead of writing. Output lines are
-# "<name> on" / "<name> off", so any `off` at a lit rung is the drift.
+# "<name> on" / "<name> off", so any output not in the wanted state is the
+# drift. Not throttled: the listing costs milliseconds, and at a dark rung
+# this is the mechanism's own readback, not a peripheral's.
 if [ "${VIGILANCE_KIND:-act}" = verify ]; then
-  _off=$(printf '%s\n' "$_state" | awk '$NF == "off" { print $1 }')
-  if [ -n "$_off" ]; then
-    echo "dpms: expected all outputs on, found off:" $_off >&2
+  _bad=$(printf '%s\n' "$_state" \
+    | awk -v want="$_want" 'NF >= 2 && $NF != want { print $1 }')
+  if [ -n "$_bad" ]; then
+    echo "dpms: expected all outputs $_want, found otherwise:" $_bad >&2
     exit 1
   fi
   exit 0
 fi
 
-if ! wlopm --on '*' >/dev/null 2>&1; then
-  echo "dpms: wlopm --on failed while the compositor was reachable" >&2
+if ! wlopm --"$_want" '*' >/dev/null 2>&1; then
+  echo "dpms: wlopm --$_want failed while the compositor was reachable" >&2
   exit 1
 fi
 exit 0
