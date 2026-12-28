@@ -70,9 +70,12 @@ RELEASE=${VIGILANCE_VM_RELEASE:-resolute}
 # `wlopm` IS HERE BECAUSE `dpms` IS THE PRIMARY DARKENER, and without it the
 # hook declines (78) in every scenario: session-dark.t drives it, with
 # wake-arm, against a real compositor and a real keypress.
+# `python3-venv` IS FOR THE INTEGRATOR: tackup's lock module installs the
+# tray indicator into a venv, and without ensurepip that step failed and
+# took the whole converge (and every integrator scenario) with it.
 PKGS='dash util-linux sway swaylock swayidle dbus-user-session wayfire git
 greetd xvfb x11-xserver-utils xprintidle i3lock imagemagick
-xserver-xorg-core acl acpid wlopm'
+xserver-xorg-core acl acpid wlopm python3-venv'
 
 # --- FLAVOURS ---------------------------------------------------------------
 # A FLAVOUR IS A DESKTOP ENVIRONMENT, and it exists because the interesting
@@ -695,6 +698,39 @@ runcmd:
         # the tolerance that rots into one, and tackup's own refusal already
         # names the replacement, so a future grammar change fails loudly here
         # with the fix in the message.
+        # TACKUP'S OWN PLUGINS, placed as a full tackup run places them. The
+        # lock wiring links to ~/bin/mute-on-lock, vigilance-notify and
+        # vigilance-intervention, which another module installs from
+        # link/bin; converging `lock` alone found them missing and refused,
+        # so every integrator scenario skipped. The whole directory, not a
+        # list of four, so a new referenced script cannot drift past this.
+        # THE `vigilant` GROUP, which on a real box is a one-time root step
+        # (udev re-groups the LED, backlight and display-i2c nodes to it):
+        # tackup's install check refuses a login user outside it, because
+        # the peripheral hooks would be denied and no-op silently.
+        groupadd -f vigilant
+        usermod -aG vigilant vig
+        if [ -d /home/vig/tackup/link/bin ]; then
+          mkdir -p /home/vig/bin
+          cp -a /home/vig/tackup/link/bin/. /home/vig/bin/
+          chown -R vig:vig /home/vig/bin
+        fi
+        # A DESK SHAPE, STATED AS A STAND-IN. The lock argv asks `hwdp shape`
+        # for the desk and reads that shape's swaylock config, which the
+        # appearance module and hwdp supply on a real box and this guest has
+        # neither of. Without one tackup's check FAULTs "the lock screen will
+        # be blank white". What this exercises is the lock WIRING, not the
+        # desk's look, so a one-line hwdp and a solid colour stand in.
+        # In /usr/local/bin, on every PATH: the check's shell does not carry
+        # ~/bin, and the helper finds hwdp by PATH.
+        if ! command -v hwdp >/dev/null 2>&1; then
+          printf '#!/bin/sh\n[ "${1:-}" = shape ] && echo vm\nexit 0\n' \
+            > /usr/local/bin/hwdp
+          chmod 755 /usr/local/bin/hwdp
+        fi
+        mkdir -p /home/vig/.config/shapes/vm
+        printf 'color=000000\n' > /home/vig/.config/shapes/vm/swaylock.conf
+        chown -R vig:vig /home/vig/bin /home/vig/.config
         _lrc=0
         _lk="cd /home/vig/tackup && ./tackup converge --force lock"
         $_asvig sh -c "$_lk" > /home/vig/tackup-lock.log 2>&1 || _lrc=$?
@@ -702,6 +738,18 @@ runcmd:
         # The tail, not the whole log: this reports how far the integrator
         # got, and the last lines are where it stopped.
         tail -6 /home/vig/tackup-lock.log | sed 's/^/    /'
+        # AND WHAT IT STOPPED ON, which the tail does not carry: tackup
+        # names each missing target as it walks the wiring, then refuses at
+        # the end, so the reason sits above the last six lines.
+        _why='hook target missing|FAILED|failed|indicator|error|FAULT|DRIFT'
+        grep -iE "$_why" /home/vig/tackup-lock.log | head -30 \
+          | sed "s/^/    why: /" || :
+        # THE CHECK'S OWN VERDICTS land in drydock's log, not on stdout, so
+        # a failed converge prints that log's tail too.
+        if [ "$_lrc" != 0 ]; then
+          tail -40 /home/vig/.local/state/drydock/logs/latest 2>/dev/null \
+            | sed 's/^/    log: /' || :
+        fi
         [ "$_lrc" = 0 ] && _tackup=tackup
       else
         echo "  no TACKUP disk; integrator scenarios will SKIP"
