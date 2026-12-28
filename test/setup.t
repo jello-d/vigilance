@@ -301,6 +301,28 @@ source hook_lib"
   && fail "copy mode symlinked libexec; a system prefix cannot follow it"
 [ -x "$CBIN/vigilant" ] || fail "the copied vigilant is not executable"
 
+# AND ITS CHECK USES THE INSTALL'S OWN RULE. A copy install never places the
+# session tools (swayidle-mgr, idle-capture, lock-watch) at its prefix, and
+# check required them there, passing on the fleet only because user-side
+# copies sat on the checking shell's PATH. So PATH here holds the copy's bin
+# and the system dirs, and no session tool may be called missing. A subshell,
+# because `env` cannot run a shell function and crun is one.
+_cck=$( PATH="$CBIN:/usr/bin:/bin" VIGILANCE_CHECK_PATH="$CBIN"
+  VIGILANCE_SYS_USER_UNITS="$T/sysuser" VIGILANCE_SYS_UNITS="$T/sys"
+  export PATH VIGILANCE_CHECK_PATH VIGILANCE_SYS_USER_UNITS VIGILANCE_SYS_UNITS
+  crun check 2>&1 || true )
+case "$_cck" in *"vigilant present"*) ;; *)
+  printf '%s\n' "$_cck" >&2
+  fail "the copy-mode check never reached the tool list" ;;
+esac
+for _st in swayidle-mgr idle-capture lock-watch; do
+  case "$_cck" in *"$_st not installed"*)
+    printf '%s\n' "$_cck" >&2
+    fail "copy-mode check called the session tool $_st missing, though a
+copy install never places it at the shared prefix" ;;
+  esac
+done
+
 # Nothing under the copy may point back into the clone: that is the whole
 # point, since the clone sits in an unreadable home.
 _leak=$(find "$T/copy" -type l 2>/dev/null | while read -r _l; do

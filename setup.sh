@@ -1028,6 +1028,14 @@ do_check() {
   # (/usr/local/bin -> /opt/<pkg>) and delete the ~/.local copy so exactly one
   # lands on PATH, which is what tackup does for its shared tools.
   for _t in "$_root"/bin/*; do _n=$(basename "$_t")
+    # THE SAME RULE THE INSTALL USES: a copy (shared) install never places a
+    # session tool at its prefix, so it must not be required there. This
+    # passed on the fleet only because the user-side copies happened to be
+    # on the checking shell's PATH; the VM guest's converge had no such luck.
+    if ! _wanted_at_prefix "$_n"; then
+      ok "$_n is a session tool, not placed at a shared prefix"
+      continue
+    fi
     if command -v "$_n" >/dev/null 2>&1; then ok "$_n present"
     elif [ -e "$_bin/$_n" ] || [ -e "/usr/local/bin/$_n" ]; then
       warn "$_n installed but not on THIS shell's PATH"
