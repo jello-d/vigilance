@@ -107,19 +107,57 @@ the repair is harmless, so withholding it only prolongs a dark screen"
 [ ! -s "$T/alerts" ] || fail "an UNSETTLED finding alerted: $(cat \
 "$T/alerts")"
 
-# --- 5. a DARK rung's drift is reported, never repaired --------------------
+# --- 5. a DARK rung's drift: repaired only when NOBODY touched it ---------
+# A lit panel at `sleep` wears an OLED out, so it is re-darkened, but only on
+# evidence: the idle clock must cover the rung's whole age. A record can lead
+# the machine, and re-darkening a stale `sleep` would blank a user.
+_mk sleep.d 05-power "echo off > '$PANEL'; echo sleep >> '$T/sleeps'"
+_idle() {   # <seconds | none> -> the idle clock this case reads
+  rm -rf "$VIGILANCE_HOOK_ROOT/idle.d"
+  [ "$1" = none ] && return 0
+  _mk idle.d 10-src "echo $1"
+}
+
+# 5a. no idle clock at all: reported, left alone
 go sleep
 echo on > "$PANEL"
-: > "$T/wakes"
+: > "$T/wakes"; : > "$T/sleeps"
+_idle none
 VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=logind go lock atleast
 expect_depth sleep
 _said "DRIFT at 'sleep' (declined request src=logind)" || fail "a lit panel
 at 'sleep' found by a declined lid close was not logged as drift"
-_said "not repaired: 'sleep' is a dark rung" || fail "the dark-rung drift did
-not say why it was left alone"
-[ ! -s "$T/wakes" ] || fail "a dark rung's drift ran the wake act tier"
-[ "$(cat "$PANEL")" = on ] || fail "a dark rung's drift was 'repaired' by
-darkening; that is never done as a repair"
+_said "no idle clock can say nobody touched the machine" || fail "with no
+idle clock the dark-rung drift did not say why it was left alone"
+[ ! -s "$T/wakes" ] && [ ! -s "$T/sleeps" ] || fail "with no idle evidence a
+dark rung's drift ran an act tier"
+[ "$(cat "$PANEL")" = on ] || fail "a dark rung was re-darkened with no
+evidence that nobody was using the machine"
+
+# 5b. input SINCE the rung was entered: someone may be using it
+sleep 2
+_idle 1
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=logind go lock atleast
+_said "not repaired: input 1s ago, after 'sleep' was entered" || fail "input
+since the dark rung was entered did not stop the re-darkening, or was not
+said: $(tail -3 "$LOG")"
+[ "$(cat "$PANEL")" = on ] || fail "a dark rung was re-darkened over input
+seen after it was entered: that blanks somebody using the machine"
+
+# 5c. UNTOUCHED since entry: re-darkened in place, the way back armed first
+_idle 99999
+: > "$T/alerts"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=logind go lock atleast
+expect_depth sleep
+[ "$(cat "$PANEL")" = off ] || fail "a lit panel at 'sleep', untouched since
+the rung was entered, was not re-darkened: the screen wears itself out
+$(tail -4 "$LOG")"
+_said "REPAIRED at 'sleep' (declined request src=logind): re-asserted 'sleep'" \
+  || fail "the re-darkening was not logged as REPAIRED"
+grep -q '^drift-repaired|' "$T/alerts" || fail "a re-darkened screen raised
+no drift-repaired alert"
+[ ! -s "$T/wakes" ] || fail "re-darkening ran the wake act tier"
+_idle none
 
 # --- 6. the standing recheck repairs a lit rung, through cmd_go -----------
 VIGILANCE_SOURCE=input go lock atmost
@@ -145,4 +183,18 @@ _said "VERIFIED at 'lock' (first check since it was entered)" || fail "the
 recheck's first verdict on a new rung left no record; 'no failure logged'
 cannot then be told from 'never checked'"
 
-pass "n/a wake named, declines verify and relight, dark never repaired"
+# ...and the recheck repairs a DARK rung the same way, through `atleast`.
+_mk idle.d 10-src "echo 99999"
+VIGILANCE_SOURCE=manual go sleep
+"$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
+echo on > "$PANEL"
+: > "$T/alerts"
+"$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
+[ "$(cat "$PANEL")" = off ] || fail "the standing recheck found a lit panel
+at 'sleep', untouched since, and did not re-darken it
+$(tail -6 "$LOG")"
+_said "REPAIRED at 'sleep' (declined request src=recheck)" || fail "the
+recheck's dark repair did not go through cmd_go as src=recheck"
+expect_depth sleep
+
+pass "declines verify; lit relit; dark re-darkened only when untouched"

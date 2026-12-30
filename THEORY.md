@@ -141,11 +141,12 @@ wishes are visible.
         dispatch, both bounds, the dark-edge refusal, precedence for a
         nameable hold, the veto, and the view)
     37  no record is stood on unchecked: every decline verifies the rung and
-        logs the verdict, every crossing logs what its act tier did, and a
-        LIT rung found dark is repaired in place (never a dark one)
+        logs the verdict, every crossing logs what its act tier did, a LIT
+        rung found dark is repaired in place, and a DARK rung found lit is
+        re-darkened only when nothing has touched the machine since entry
         relight.t (the 2026-12-29 resume, the display key at `open`,
-        UNSETTLED, the dark-rung refusal, the recheck's repair through
-        cmd_go), cross-lock.t section 6 (the repair's funnel)
+        UNSETTLED, the dark repair's three idle answers, both recheck
+        repairs through cmd_go), cross-lock.t section 6 (the funnel)
     38  a caller's environment is a claim: a compositor socket is found, and
         one that will not answer is a failure, not "nothing to do"
         dpms.t (discovery, two sockets, an unanswering one), wake-arm.t
@@ -194,6 +195,14 @@ The repair goes through `cmd_go` (src=recheck), so it is serialised like
 every actuation, and is a no-op if an edge crossed after the verdict. Its
 cause was a resume that recorded `lock` over a powered-off panel; every
 restore request then declined against the record and nothing looked.
+
+A DARK rung found lit is re-darkened in place too, which is the one repair
+that takes the screen DOWN, so it needs evidence the lit repair does not:
+the idle clock must cover the rung's whole age. A record that leads the
+machine (a stale `sleep` over someone typing) shows input since entry, and
+is reported instead; no idle clock at all is no evidence. The repair runs
+the descent edge's own act tier, wake-arm among it, so invariant 1 holds for
+it exactly as far as it holds for a crossing.
 
 THE THREE ARE TWO QUESTIONS, not three. Invariant 31 and invariant 36 are the
 SAME finding reached by different evidence, which is why they share their

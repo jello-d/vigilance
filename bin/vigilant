@@ -1696,8 +1696,16 @@ _cross_one() {   # edge leaving to [note]
 # and drift at a LIT rung is REPAIRED in place by re-running the act tier of
 # the edge that lights the machine, without moving the ladder. That is always
 # safe: the ladder may refuse to go down, never to come up, and every lit act
-# is an idempotent re-assert (a level nobody saved is left alone). A DARK
-# rung's drift is reported, never repaired: darkening is never a repair.
+# is an idempotent re-assert (a level nobody saved is left alone).
+#
+# A DARK rung's drift is a screen wearing itself out, and is repaired too,
+# but only on EVIDENCE that nobody is using the machine: the idle clock must
+# show no input since the rung was entered. A record can lead the machine (a
+# stale `sleep` over a screen someone is typing at), and re-darkening that
+# would blank a user; with input since entry, or no idle clock, it is
+# reported and left alone. The repair re-runs the descent edge's act tier,
+# the same hooks a real descent runs, wake-arm among them: the way back is
+# armed exactly as well as it is for a crossing, no better.
 
 _rung_lit() {   # rung -> 0 if the rung is a lit one
   [ "$(_lt | awk -v r="$1" '$1 == r { print $4; exit }')" = lit ]
@@ -1707,12 +1715,39 @@ _lit_edge() {   # -> the ascent edge into the deepest lit rung (`wake`)
   _lt | awk '$4 == "lit" && $3 != "-" { e = $3 } END { print e }'
 }
 
-_relight() {   # <rung> <why> -> 0 repaired, 1 still drifted or not repairable
-  if ! _rung_lit "$1"; then
-    _log "  not repaired: '$1' is a dark rung, and darkening is never a repair"
+_dark_edge() {   # rung -> the descent edge into it (`sleep` for sleep)
+  _lt | awk -v r="$1" '$1 == r { print $2; exit }'
+}
+
+# NOBODY HAS TOUCHED IT SINCE: the only licence to darken in place.
+_untouched_since_entry() {   # <rung> -> 0 if idle covers the rung's whole age
+  case " $NEVER_ENFORCED " in
+    *" $1 "*)
+      _log "  not repaired: '$1' is never enforced, so never re-asserted"
+      return 1 ;;
+  esac
+  _ue_age=$(_elapsed "$(_depth_at)") || _ue_age=
+  _ue_idle=$(_idle_secs)
+  if [ -z "$_ue_idle" ] || [ -z "$_ue_age" ]; then
+    _log "  not repaired: '$1' is dark, and no idle clock can say nobody"\
+" touched the machine since it was entered; darkening needs that evidence"
     return 1
   fi
-  _rl_e=$(_lit_edge)
+  if [ "$_ue_idle" -lt "$_ue_age" ]; then
+    _log "  not repaired: input ${_ue_idle}s ago, after '$1' was entered"\
+" ${_ue_age}s ago, so someone may be using it"
+    return 1
+  fi
+  return 0
+}
+
+_relight() {   # <rung> <why> -> 0 repaired, 1 still drifted or not repairable
+  if _rung_lit "$1"; then
+    _rl_e=$(_lit_edge)
+  else
+    _untouched_since_entry "$1" || return 1
+    _rl_e=$(_dark_edge "$1")
+  fi
   _rl_rc=0
   _run_hooks "$_rl_e" "$1" || _rl_rc=$?
   _rl_act="$HOOKS_CHECKED done"
@@ -5385,13 +5420,16 @@ _enforce_recheck() {   # from
   # lock like every actuation, and GO_EXPECT_AT makes it a no-op if an edge
   # crossed in between: a repair racing `sleep` would re-light its screen.
   # _audit_rung alerts on a repair; a drift it could not repair is ours.
-  if _rung_lit "$1" \
-     && ( VIGILANCE_SOURCE=recheck; export VIGILANCE_SOURCE
-          GO_EXPECT_AT=$_rq_t
-          # The recheck's verdict is the deferred, settled one already.
-          AUDIT_SETTLE=0
-          cmd_go "$1" atmost >/dev/null 2>&1 || true
-          [ "${AUDIT_RESULT:-}" = repaired ] ); then
+  # A LIT rung asks `atmost` (never descends), a DARK one `atleast` (never
+  # raises): the repair can only ever re-assert the rung it judged.
+  _rq_m=atleast
+  _rung_lit "$1" && _rq_m=atmost
+  if ( VIGILANCE_SOURCE=recheck; export VIGILANCE_SOURCE
+       GO_EXPECT_AT=$_rq_t
+       # The recheck's verdict is the deferred, settled one already.
+       AUDIT_SETTLE=0
+       cmd_go "$1" "$_rq_m" >/dev/null 2>&1 || true
+       [ "${AUDIT_RESULT:-}" = repaired ] ); then
     return 1
   fi
   _alert drift "the machine is at '$1' but no longer matches it: $_rv"

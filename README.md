@@ -395,9 +395,11 @@ it asked for; a hand-run `go sleep` once stranded a powered-off panel.
 at `lock`") verifies the rung first and logs the verdict, and a LIT rung
 found dark gets the `wake` act tier re-run in place, by that request or by
 the standing recheck (`REPAIRED`, plus a `drift-repaired` alert). So the
-display-on key relights a dark panel at `open` too. A dark rung's drift is
-reported, never repaired. Every crossing logs what its act tier did, so a
-wake whose power-on declined says so on the next line. Hooks find the
+display-on key relights a dark panel at `open` too. A lit screen at a dark
+rung is re-darkened only when the idle clock shows nobody has touched the
+machine since it went dark; otherwise it is reported and left alone, so a
+stale record never blanks a user. Every crossing logs what its act tier did,
+so a wake whose power-on declined says so on the next line. Hooks find the
 compositor's socket themselves (`hook_wayland`): the resume unit has no
 `WAYLAND_DISPLAY`, and that is how a resume once recorded `lock` over a
 powered-off panel.

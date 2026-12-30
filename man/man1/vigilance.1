@@ -119,8 +119,15 @@ This is always safe, since the ladder may refuse to go down and never to come
 up, and a lit act only re\-asserts (a level nobody saved is left alone). A
 repair raises a
 .B drift\-repaired
-alert, because something upstream is still wrong. Drift at a DARK rung is
-reported and never repaired: darkening is never a repair. Within
+alert, because something upstream is still wrong. Drift at a DARK rung (a
+lit screen at
+.BR sleep ,
+wearing itself out) is repaired too, by re\-running the descent edge's act
+tier, but ONLY when the idle clock shows no input since the rung was entered:
+a record can lead the machine, and re\-darkening a stale
+.B sleep
+would blank a user. With input since, or no idle clock, it is reported and
+left alone. Within
 .B VIGILANCE_AUDIT_SETTLE
 seconds of entering the rung, an unconfirmed repair is logged as
 .B UNSETTLED

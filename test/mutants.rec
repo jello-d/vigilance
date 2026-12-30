@@ -398,11 +398,29 @@ t relight
 -   if _relight "$_ar_r" "$1"; then
 +   if false; then
 
-= relight-darkens-or-lights-a-dark-rung
+= relight-lights-a-dark-rung
 f bin/vigilant
 t relight
--   if ! _rung_lit "$1"; then
+-   if _rung_lit "$1"; then
++   if true; then
+
+= wear-repair-ignores-input-since-entry
+f bin/vigilant
+t relight
+-   if [ "$_ue_idle" -lt "$_ue_age" ]; then
 +   if false; then
+
+= wear-repair-needs-no-idle-evidence
+f bin/vigilant
+t relight
+-   if [ -z "$_ue_idle" ] || [ -z "$_ue_age" ]; then
++   if false; then
+
+= wear-repair-runs-the-wake-edge
+f bin/vigilant
+t relight
+-     _rl_e=$(_dark_edge "$1")
++     _rl_e=$(_lit_edge)
 
 = go-decline-ignores-the-settle-window
 f bin/vigilant
@@ -410,11 +428,11 @@ t relight
 -   if [ "$_ar_age" -lt "$AUDIT_SETTLE" ]; then
 +   if false; then
 
-= recheck-only-reports-lit-drift
+= recheck-only-reports-drift
 f bin/vigilant
 t relight
--   if _rung_lit "$1" \
-+   if false \
+-   if ( VIGILANCE_SOURCE=recheck; export VIGILANCE_SOURCE
++   if false && ( VIGILANCE_SOURCE=recheck; export VIGILANCE_SOURCE
 
 = recheck-first-verdict-left-unlogged
 f bin/vigilant
