@@ -36,6 +36,13 @@ set -eu
 harness_init lock-race
 
 HOOK=$HERE/libexec/providers/systemd-locker
+# SANDBOXED FROM THE FIRST CASE, because the direct path's watcher runs the
+# real `vigilant go open`. It once sat just above the direct cases, and a
+# mutant that reached that path from the dead-locker case crossed the LIVE
+# box to `open` over a locked screen (2026-12-30, twice).
+export VIGILANCE_RUN_DIR="$T/vrun" VIGILANCE_LOG="$T/vlog" \
+  VIGILANCE_HOOK_ROOT="$T/vhooks" VIGILANCE_MACHINE_HOOKS="$T/vmhooks"
+mkdir -p "$VIGILANCE_RUN_DIR" "$VIGILANCE_HOOK_ROOT" "$VIGILANCE_MACHINE_HOOKS"
 mkdir -p "$T/bin"
 PATH=$T/bin:$PATH; export PATH
 # A locker that exists but is never actually run: the hook only checks that the
@@ -272,11 +279,7 @@ printf '#!/bin/sh\nexit 0\n' > "$T/bin/vigilance-lock-argv"   # re-pin
 # PRIVATE locker name: the developer's own swaylock is real, and overnight it
 # is running, which a default-named case would read as "already locked".
 #
-# SANDBOXED, because the watcher runs the real `vigilant go open`.
-export VIGILANCE_RUN_DIR="$T/vrun" VIGILANCE_LOG="$T/vlog" \
-  VIGILANCE_HOOK_ROOT="$T/vhooks" VIGILANCE_MACHINE_HOOKS="$T/vmhooks" \
-  VIGILANCE_LOCKER_UP=0 VIGILANCE_SESSION=1
-mkdir -p "$VIGILANCE_RUN_DIR" "$VIGILANCE_HOOK_ROOT" "$VIGILANCE_MACHINE_HOOKS"
+export VIGILANCE_LOCKER_UP=0 VIGILANCE_SESSION=1
 LK=vigtestlock
 cat > "$T/bin/$LK" <<EOF
 #!/bin/sh

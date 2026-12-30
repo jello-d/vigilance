@@ -20,6 +20,7 @@ CORPUS=$HERE/test/mutants.rec
 [ -f "$CORPUS" ] || fail "no mutation corpus at test/mutants.rec"
 
 _n=0
+DUPES=
 M_N=; M_F=; M_T=; M_O=
 _check() {
   [ -n "$M_N" ] || return 0
@@ -45,6 +46,13 @@ line that is no longer in $M_F:
 The mutation would leave the file untouched, every named test would pass, and
 the driver would report the guard as covered when nothing was changed at all.
 Update the record to the line as it reads now."
+  # AND ONLY ONCE. The driver mutates the FIRST match, so a target that
+  # occurs twice mutates whichever copy comes first and the guard the record
+  # names goes unmutated: an invisible coverage hole. It happened: a second
+  # `  ALERT_DEFER=1` above the recheck's turned its record into a survivor.
+  _nm=$(grep -Fxc -- "$M_O" "$HERE/$M_F" || true)
+  [ "$_nm" = 1 ] || DUPES="$DUPES
+  $M_N: $_nm copies in $M_F of [$M_O]"
   M_N=; M_F=; M_T=; M_O=
 }
 
@@ -72,6 +80,9 @@ while IFS= read -r _line; do
   esac
 done < "$CORPUS"
 _check
+[ -z "$DUPES" ] || fail "record target(s) not unique in their file; the
+driver mutates the first copy, so the named guard is never mutated. Make the
+guarded line distinct (a trailing comment will do):$DUPES"
 
 # A corpus that silently emptied would validate perfectly. The suite already
 # treats a test that reached no verdict as a failure; same rule here.

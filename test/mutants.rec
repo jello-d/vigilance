@@ -568,7 +568,7 @@ t atleast
 = atleast-swallows-the-ordinary-descent
 f bin/vigilant
 t atleast
--     _mode=
+-     _mode=    # atleast: consumed; the equal case reads _secreq
 +     _mode=only
 
 = go-accepts-an-unknown-mode
@@ -700,7 +700,7 @@ t cross-lock
 = first-crossing-after-boot-has-no-runtime-dir
 f bin/vigilant
 t cross-lock
--   mkdir -p "$RUN_DIR" 2>/dev/null || true
+-   mkdir -p "$RUN_DIR" 2>/dev/null || true   # before the claim
 +   true
 
 = a-recheck-verify-alerts-before-its-verdict-is-weighed
@@ -712,7 +712,7 @@ t standing-recheck
 = the-recheck-does-not-defer-its-verify-alerts
 f bin/vigilant
 t standing-recheck
--   ALERT_DEFER=1
+-   ALERT_DEFER=1   # recheck: held until the verdict is accepted
 +   ALERT_DEFER=
 
 = a-discarded-verdict-is-never-logged
@@ -1811,3 +1811,15 @@ f libexec/providers/systemd-locker
 t lock-race
 -   if [ "$LOCKER_TYPE" != forking ]; then
 +   if false; then
+
+= a-relight-verify-alerts-before-the-repair-is-judged
+f bin/vigilant
+t relight
+-   ALERT_DEFER=1   # relight: alerts wait for the repair's outcome
++   ALERT_DEFER=
+
+= a-declined-request-alerts-outside-its-verdict
+f bin/vigilant
+t relight
+-   ALERT_DEFER=1   # audit: a decline alerts only through its verdict
++   ALERT_DEFER=

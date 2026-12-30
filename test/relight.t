@@ -13,8 +13,9 @@
 #   - a declined request VERIFIES the rung, and repairs a lit one in place
 #   - the display-on key at `open` repairs too (a shallower decline)
 #   - a repair straight after a crossing is UNSETTLED, not drift
-#   - a DARK rung's drift is reported and never "repaired" by darkening
+#   - a DARK rung's drift is re-darkened only when nobody touched it since
 #   - the standing recheck repairs a lit rung through cmd_go (src=recheck)
+#   - a repair that does not take notifies no hook failure of its own
 #
 # THE PANEL is a file: `on` or `off`. wake.d drives it on unless BROKEN
 # exists (then it declines, 78, the shape of dpms with no socket); sleep.d
@@ -196,5 +197,21 @@ $(tail -6 "$LOG")"
 _said "REPAIRED at 'sleep' (declined request src=recheck)" || fail "the
 recheck's dark repair did not go through cmd_go as src=recheck"
 expect_depth sleep
+
+# --- 6. a repair that does not take: no hook alerts ------------------------
+# The repair's own verify fails too, and its hook alerts are deferred to the
+# verdict: the standing recheck's drift alert is the one thing a human hears.
+touch "$BROKEN"
+VIGILANCE_SOURCE=resume go lock atmost
+expect_depth lock
+: > "$T/alerts"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=wake-arm go lock atmost
+_said "STILL-DRIFTED at 'lock' (declined request src=wake-arm)" || fail \
+"fixture: a broken wake should leave the repair still drifted
+$(tail -6 "$LOG")"
+! grep -q '^hook-failed|' "$T/alerts" || fail "a repair that did not take
+notified its verify's hook failures, ahead of the recheck's verdict:
+$(cat "$T/alerts")"
+rm -f "$BROKEN"
 
 pass "declines verify; lit relit; dark re-darkened only when untouched"

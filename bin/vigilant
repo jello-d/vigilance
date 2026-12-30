@@ -1158,7 +1158,7 @@ _crossing_begin() {
   # runs first, so on the first crossing after a boot the redirect failed with
   # ENOENT, the wait ran out, and the edge crossed unserialised while logging
   # "crossing anyway", once per boot, on every box, looking like a fault.
-  mkdir -p "$RUN_DIR" 2>/dev/null || true
+  mkdir -p "$RUN_DIR" 2>/dev/null || true   # before the claim
   _cb_n=0
   while :; do
     # `printf`, NOT `:`. A redirection error on a SPECIAL builtin exits the
@@ -1754,7 +1754,7 @@ _relight() {   # <rung> <why> -> 0 repaired, 1 still drifted or not repairable
   [ "${HOOKS_NA:-0}" = 0 ] || _rl_act="$_rl_act, $HOOKS_NA n/a:$HOOKS_NA_NAMES"
   [ "$_rl_rc" = 0 ] || _rl_act="$_rl_act, some FAILED"
   _rl_vrc=0
-  ALERT_DEFER=1
+  ALERT_DEFER=1   # relight: alerts wait for the repair's outcome
   _rl_v=$(cmd_verify 2>&1) || _rl_vrc=$?
   ALERT_DEFER=
   _rl_v=$(_flatten "$_rl_v")
@@ -1786,7 +1786,7 @@ _audit_rung() {   # <why> -> 0 always: a decline's answer does not change
     return 0
   fi
   _ar_rc=0
-  ALERT_DEFER=1
+  ALERT_DEFER=1   # audit: a decline alerts only through its verdict
   _ar_v=$(cmd_verify 2>&1) || _ar_rc=$?
   ALERT_DEFER=
   _ar_v=$(_flatten "$_ar_v")
@@ -1925,7 +1925,7 @@ _cmd_go() {   # <state> [force|only|atleast]
     # verb the lid, the idle lock and lock-on-sleep use, and its whole purpose
     # is "make sure the session is secured".
     _secreq=1
-    _mode=
+    _mode=    # atleast: consumed; the equal case reads _secreq
   fi
 
   # THE MIRROR OF `atleast`, for a RESTORE gesture rather than a security one.
@@ -5383,7 +5383,7 @@ _enforce_recheck() {   # from
   # and cleared straight after, so an ordinary crossing-time verify, which
   # has no verdict to weigh and no chance to be invalidated, still alerts
   # immediately.
-  ALERT_DEFER=1
+  ALERT_DEFER=1   # recheck: held until the verdict is accepted
   _rv=$(cmd_verify 2>&1) || _rvrc=$?
   ALERT_DEFER=
   _rv=$(_flatten "$_rv")

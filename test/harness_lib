@@ -43,6 +43,17 @@ refusing, because the cleanup quotes that path literally" >&2; exit 1 ;;
   esac
   _T_LITERAL="'$T'"
   trap "rm -rf $_T_LITERAL" EXIT INT TERM
+  # THE STUB TIER NEVER REACHES THE LIVE RECORD. A test that forgets to
+  # sandbox the runner's state writes the developer's depth and log, and one
+  # did: a mutant's watcher crossed a locked box to `open` (2026-12-30). So
+  # unless the test sets its own, both point into T. The VM tier (which has
+  # systemd) is exempt: there the guest's real state IS the subject.
+  case " ${SCENARIO_CAPS:-} " in
+    *" systemd "*) ;;
+    *) export VIGILANCE_RUN_DIR="${VIGILANCE_RUN_DIR:-$T/run}" \
+         VIGILANCE_LOG="${VIGILANCE_LOG:-$T/vigilance.log}"
+       mkdir -p "$VIGILANCE_RUN_DIR" ;;
+  esac
 }
 pass() { printf 'ok   %s%s\n' "$TEST_NAME" "${1:+ ($1)}"; }
 fail() { printf 'FAIL %s: %s\n' "$TEST_NAME" "$1" >&2; exit 1; }
