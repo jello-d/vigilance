@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# vendored.t - this repo's copies of agent-tools files are what they claim.
+# vendored.t - this repo's copies of canonical files are what they claim.
 # CANONICAL COPY: agent-tools lib/test/vendored.t; vendored by `vendor add`,
 # kept by `vendor sync`. Edit the canonical, never a copy.
 #
@@ -11,8 +11,9 @@
 #   1. EDITED IN PLACE? Each copy against the hash it was vendored at. Needs
 #      nothing but this repo, so it runs everywhere, a public clone included.
 #   2. BEHIND? The copy against the canonical, by `vendor check`, ONLY when
-#      agent-tools is installed. When it is not, the pass line says the
-#      comparison was skipped: optional, never silent.
+#      agent-tools is installed. When it is not, or a copy's source was not
+#      given, the pass line says the comparison was skipped: optional, never
+#      silent.
 #
 # VENDOR overrides the command (a test seam); empty means "look on PATH".
 set -u
@@ -47,11 +48,13 @@ while read -r _f _s _p _h _x; do
   if [ ! -f "$_root/$_f" ]; then _bad="$_bad
   $_f: listed but missing"
   elif [ "$(_hash "$_root/$_f")" != "${_h:-}" ]; then _bad="$_bad
-  $_f: EDITED IN PLACE; move the edit into agent-tools ${_p:-?}"
+  $_f: EDITED IN PLACE; move the edit into ${_s:-?} ${_p:-?}"
   fi
 done <<EOF
 $_recs
 EOF
+[ "$_n" -gt 0 ] || { echo "FAIL vendored: vendored.list lists no copies"
+                     exit 1; }
 [ -z "$_bad" ] || { printf 'FAIL vendored: %s\n' "$_bad"; exit 1; }
 
 _v=${VENDOR-}
@@ -65,8 +68,8 @@ _out=$("$_v" check -C "$_root" 2>&1) || {
   printf 'FAIL vendored: vendor check failed:\n%s\n' "$_out"; exit 1; }
 case $_out in
   *'[SKIP]'*)
-    echo "ok vendored ($_n copies match their recorded hash; vendor found" \
-      "no canonical, so the comparison was skipped)" ;;
+    echo "ok vendored ($_n copies match their recorded hash; vendor lacked" \
+      "a canonical for some, so their comparison was skipped)" ;;
   *) echo "ok vendored ($_n copies match their recorded hash and the" \
        "agent-tools canonical)" ;;
 esac
