@@ -1757,3 +1757,9 @@ f libexec/providers/systemd-locker
 t lock-race
 -   _args=$(timeout -k 1 4 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
 +   _args=$(vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
+
+= capture-redirect-can-skip-the-hook
+f bin/vigilant
+t hook-failure
+-     if [ -z "$_sfx" ] && { true > "$_sd/.stderr"; } 2>/dev/null; then
++     if [ -z "$_sfx" ]; then

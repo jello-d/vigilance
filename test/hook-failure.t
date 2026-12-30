@@ -185,4 +185,18 @@ last words are not in its record: $(grep 'TIMED OUT' "$VIGILANCE_LOG" \
 | tail -1)"
 rm -f "$VIGILANCE_HOOK_ROOT/lock.d/20-stalls"
 
+# --- THE CAPTURE NEVER COSTS THE HOOK ----------------------------------------
+# A redirection that cannot be opened stops the shell running the command,
+# so with an unwritable state dir the capture once skipped the lock provider
+# outright (fault-state.t, in the VM). The hook must run uncaptured instead.
+rm -f "$T/provider-ran"
+go open
+_psd=$VIGILANCE_RUN_DIR/state/50-provider
+mkdir -p "$_psd"; rm -f "$_psd/.stderr"; chmod a-w "$_psd"
+"$VIGILANT" go lock >/dev/null 2>>"$T/stderr" || true
+chmod u+w "$_psd"
+[ -e "$T/provider-ran" ] || fail "with its state dir unwritable the lock
+provider did NOT RUN: the stderr capture's redirection failed and the shell
+skipped the hook. Bookkeeping must never suppress a lock"
+
 pass

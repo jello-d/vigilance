@@ -1463,8 +1463,16 @@ _run_hooks() {   # edge from [suffix]
     # one run at a time (verify tiers run concurrently; a lock wait that gives
     # up and crosses anyway can garble the quote, never the hook). `cat` only
     # when there is something to pass on, so a quiet hook costs no fork.
+    #
+    # AND THE CAPTURE MUST NEVER COST THE HOOK. A redirection that cannot be
+    # opened means the shell does not RUN the command at all, so with the
+    # runtime dir read-only the lock provider silently never ran and nothing
+    # locked (fault-state.t, VM). So the file is opened first, and if it
+    # cannot be, the hook runs uncaptured. With `true`, NOT `:`: a failed
+    # redirection on a SPECIAL builtin exits a non-interactive shell, which
+    # would end vigilant itself.
     _hse=
-    if [ -z "$_sfx" ]; then
+    if [ -z "$_sfx" ] && { true > "$_sd/.stderr"; } 2>/dev/null; then
       _hse=$_sd/.stderr
       VIGILANCE_EDGE="$_edge" VIGILANCE_FROM="$_from" \
         VIGILANCE_SOURCE="${VIGILANCE_SOURCE:-}" \
