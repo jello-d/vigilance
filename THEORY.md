@@ -1006,6 +1006,15 @@ root.** A stubbed `systemctl` lies, and a lying stub is exactly how a green test
 coexists with a broken box. A scenario needing what the stub cannot provide
 declares `require` and skips visibly.
 
+**And the stub tier never touches the desk it runs on.** Its subject is the
+program that locks and blanks that very desk, and per-test sandboxing failed
+in practice: a mutant found the live locker by name and crossed the real box
+to `open` over a locked screen (2026-12-30). So `test/run`, `test/mutate` and
+every test run alone enter `test/jail`: its own pid namespace, no network or
+bus, an empty `/run` and `$HOME`, a read-only root, no device nodes.
+`jail.t` checks each wall from inside. No bwrap means no run;
+`VIGILANCE_TEST_HOST=<reason>` is the single escape, for tracing a live bug.
+
 On top of that:
 
 - `test/mutate` breaks each guard on purpose and asserts that a test notices.
