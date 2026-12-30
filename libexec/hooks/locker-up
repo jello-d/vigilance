@@ -107,7 +107,9 @@ _up() {
     [ "$VIGILANCE_LOCKER_UP" = 1 ]
     return $?
   fi
-  systemctl --user is-active --quiet "$UNIT" 2>/dev/null && return 0
+  # BOUNDED: a hung user manager must not hang the lock verdict too.
+  timeout -k 1 2 systemctl --user is-active --quiet "$UNIT" 2>/dev/null \
+    && return 0
   hook_proc_running "$LOCKER"
 }
 

@@ -149,10 +149,13 @@ wishes are visible.
     38  a caller's environment is a claim: a compositor socket is found, and
         one that will not answer is a failure, not "nothing to do"
         dpms.t (discovery, two sockets, an unanswering one), wake-arm.t
-    39  a lock does not depend on the screen being on, and nothing cosmetic
-        can hold it up; a failing act hook's own words reach the log
+    39  a lock depends on neither the screen being on nor systemd answering,
+        and nothing cosmetic can hold it up; every step fits the hook budget,
+        a failing act hook's own words reach the log
         session-lock-dark.t (VM: sway and wayfire lock with outputs off),
-        lock-race.t (a hung argv helper still locks, plain), hook-failure.t
+        fault-usermgr-hang.t (VM: the user manager frozen),
+        fault-userbus.t (VM: it stopped), lock-race.t (a hung argv helper,
+        a hung or absent manager, a hung systemd-run), hook-failure.t
 
 ### Why the idle reading has two ceilings and not one
 

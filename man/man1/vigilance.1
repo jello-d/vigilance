@@ -966,7 +966,18 @@ The integrator's
 helper is asked separately and is passed the locker name, because ITS output is
 locker\-specific too: the shipped one emits swaylock's \fB\-C <conf>\fR, and
 before it was told which locker it was answering for, substituting one produced
-\fBi3lock \-C .../swaylock.conf\fR.
+\fBi3lock \-C .../swaylock.conf\fR. It is cosmetic, so it is bounded (3s); past
+that the lock goes ahead with a plain screen and says so.
+.IP
+BEING LOCKED DOES NOT DEPEND ON SYSTEMD. If the user manager does not answer
+(a status query or
+.B systemd\-run
+times out, or there is no user bus), the provider starts a
+.B forking
+locker directly, says so, and a detached watcher crosses
+.B unlock
+(src=locker\-exit) when it exits, the job the unit's ExecStopPost does
+otherwise. Every step is bounded to fit the 10s hook budget.
 .TP
 .B VIGILANCE_LOCKER_TYPE
 the transient unit's systemd

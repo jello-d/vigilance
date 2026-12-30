@@ -274,9 +274,18 @@ t fault-storm
 # DBUS_SESSION_BUS_ADDRESS, which would be faking a process.
 = user-bus-killed
 m the lock provider
-f stop the user dbus socket so the transient unit cannot be started
-e ALERT: the provider fails LOUDLY rather than reporting a lock
+f stop the user manager so no transient unit can be started
+e ACT: the locker starts directly, said aloud; its exit crosses unlock
 t fault-userbus
+
+# The user manager FROZEN (SIGSTOP), not stopped: every systemctl call hangs
+# instead of failing, which is the 2026-12-29 shape (a lock that spent its
+# whole budget before systemd-run).
+= user-manager-hung
+m the lock provider
+f SIGSTOP the user manager so every systemctl --user call hangs
+e ACT: every step times out inside the hook budget; the locker starts direct
+t fault-usermgr-hang
 
 = backlight-device-removed
 m the peripheral actuators

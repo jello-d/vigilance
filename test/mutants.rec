@@ -628,8 +628,8 @@ t lock-race
 = provider-starts-a-locker-that-is-already-up
 f libexec/providers/systemd-locker
 t lock-race
-- case "$(_unit_state)" in active|activating|reloading) exit 0 ;; esac
-+ case "$(_unit_state)" in nosuchstate) exit 0 ;; esac
+- case "$_st0" in active|activating|reloading) exit 0 ;; esac
++ case "$_st0" in nosuchstate) exit 0 ;; esac
 
 = lock-failure-always-reported-as-success
 f libexec/providers/systemd-locker
@@ -1755,7 +1755,7 @@ t hook-failure
 = locker-waits-on-its-cosmetic-helper
 f libexec/providers/systemd-locker
 t lock-race
--   _args=$(timeout -k 1 4 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
+-   _args=$(timeout -k 1 3 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
 +   _args=$(vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
 
 = capture-redirect-can-skip-the-hook
@@ -1763,3 +1763,33 @@ f bin/vigilant
 t hook-failure
 -     if [ -z "$_sfx" ] && { true > "$_sd/.stderr"; } 2>/dev/null; then
 +     if [ -z "$_sfx" ]; then
+
+= locker-reads-a-hung-manager-as-inactive
+f libexec/providers/systemd-locker
+t lock-race
+-           --value 2>/dev/null) || _us=unreachable
++           --value 2>/dev/null) || _us=inactive
+
+= locker-waits-on-a-hung-systemd-run
+f libexec/providers/systemd-locker
+t lock-race
+-     _direct "systemd-run did not return within 3s" ;;
++     exit 1 ;;
+
+= direct-locker-leaves-no-unlock-detector
+f libexec/providers/systemd-locker
+t lock-race
+- VIGILANCE_SOURCE=locker-exit exec "$2" go open' vigilance-lock-watch \
++ exit 0' vigilance-lock-watch \
+
+= direct-locker-claims-a-lock-it-lacks
+f libexec/providers/systemd-locker
+t lock-race
+-   if [ -z "$_dp" ]; then
++   if false; then
+
+= direct-locker-confirms-a-simple-locker
+f libexec/providers/systemd-locker
+t lock-race
+-   if [ "$LOCKER_TYPE" != forking ]; then
++   if false; then

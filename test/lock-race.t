@@ -40,7 +40,28 @@ mkdir -p "$T/bin"
 PATH=$T/bin:$PATH; export PATH
 # A locker that exists but is never actually run: the hook only checks that the
 # name resolves before handing it to systemd-run.
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/swaylock"; chmod +x "$T/bin/swaylock"
+# HERMETIC, TWICE OVER. The provider's fallback asks whether a locker NAMED
+# like ours is running, and on a developer box locked overnight a real
+# swaylock is: a default-named case then reads "already locked" and passes
+# with its guard removed (lost-lock-race-reported-as-failure survived exactly
+# so). So every case uses a private name unless it sets its own, and the user
+# manager is a stub: the failure diagnosis would otherwise ask the real one.
+# The shipped DEFAULT name is asserted from the source instead.
+grep -q '^LOCKER=${VIGILANCE_LOCKER:-swaylock}$' "$HOOK" || fail "the
+provider's default locker is no longer swaylock"
+export VIGILANCE_LOCKER=vigswaylock
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/vigswaylock"
+chmod +x "$T/bin/vigswaylock"
+_sysctl_default() {
+  printf '#!/bin/sh\n[ "$2" = show-environment ] && echo WAYLAND_DISPLAY=w\n'\
+'exit 0\n' > "$T/bin/systemctl"
+  chmod +x "$T/bin/systemctl"
+}
+_sysctl_default
+# ...and the argv helper: unpinned, the early cases ran the developer's real
+# vigilance-lock-argv (hwdp, 0.3s each), which put the dead case past its 2s.
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/vigilance-lock-argv"
+chmod +x "$T/bin/vigilance-lock-argv"
 
 ACTIVE=$T/unit-active
 export VIGILANCE_LOCK_ACTIVE_FILE=$ACTIVE
@@ -124,8 +145,16 @@ was already fully active"
 # lock-on-sleep reported a clean crossing.
 rm -f "$ACTIVE"
 _runner dead
+# PINNED, both host reads this path now makes: the failure diagnosis asks the
+# REAL user manager (show-environment), and the direct-locker fallback asks
+# whether a locker named swaylock is running, which on a developer box
+# locked overnight it IS. A private name and a stub manager keep it ours.
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/vigdeadlock"
+chmod +x "$T/bin/vigdeadlock"
 _t0=$(date +%s)
-_hook
+RC=0
+VIGILANCE_LOCKER=vigdeadlock VIGILANCE_EDGE=lock VIGILANCE_KIND=act \
+  sh "$HOOK" lock >>"$T/out" 2>>"$T/err" || RC=$?
 _el=$(( $(date +%s) - _t0 ))
 # AND IT MUST FAIL PROMPTLY. A unit that is inactive is not coming up, so
 # waiting out the settle window buys nothing and spends it: this hook runs
@@ -177,13 +206,13 @@ _hook
 [ "$RC" = 0 ] || fail "the default path failed (rc=$RC)"
 _a=$(cat "$T/argv" 2>/dev/null || true)
 case "$_a" in
-  *"Type=forking"*" swaylock -f "*"-C /shapes/swaylock.conf"*) ;;
+  *"Type=forking"*" vigswaylock -f "*"-C /shapes/swaylock.conf"*) ;;
   *) fail "the DEFAULT invocation changed: a shipped box must still get
 swaylock with -f under Type=forking, followed by the helper's argv. Got:
 $_a" ;;
 esac
-[ "$(cat "$T/helper-arg" 2>/dev/null)" = swaylock ] || fail "the argv helper was
-not told which locker it is being asked about (got
+[ "$(cat "$T/helper-arg" 2>/dev/null)" = vigswaylock ] || fail "the argv
+helper was not told which locker it is being asked about (got
 '$(cat "$T/helper-arg" 2>/dev/null)'). Its output is locker-specific, so a
 helper that cannot tell has to guess, which is how i3lock was handed a
 swaylock config file"
@@ -233,7 +262,118 @@ the 10s hook bound that is a lock that never starts"
 [ -s "$T/argv" ] || fail "with a slow argv helper no locker was started"
 case "$(cat "$T/argv")" in *"-C /shapes"*) fail "the slow helper's argv was
 used after its bound" ;; esac
-grep -q "took over 4s; locking with a plain screen" "$T/err" || fail "the
+grep -q "took over 3s; locking with a plain screen" "$T/err" || fail "the
 provider fell back to a plain lock without saying so"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/vigilance-lock-argv"   # re-pin
+
+# --- BEING LOCKED DOES NOT DEPEND ON SYSTEMD ---------------------------------
+# With the user manager hung or gone, the provider starts the locker directly
+# and a detached watcher crosses `unlock` when it exits. These cases use a
+# PRIVATE locker name: the developer's own swaylock is real, and overnight it
+# is running, which a default-named case would read as "already locked".
+#
+# SANDBOXED, because the watcher runs the real `vigilant go open`.
+export VIGILANCE_RUN_DIR="$T/vrun" VIGILANCE_LOG="$T/vlog" \
+  VIGILANCE_HOOK_ROOT="$T/vhooks" VIGILANCE_MACHINE_HOOKS="$T/vmhooks" \
+  VIGILANCE_LOCKER_UP=0 VIGILANCE_SESSION=1
+mkdir -p "$VIGILANCE_RUN_DIR" "$VIGILANCE_HOOK_ROOT" "$VIGILANCE_MACHINE_HOOKS"
+LK=vigtestlock
+cat > "$T/bin/$LK" <<EOF
+#!/bin/sh
+# -f: daemonise as ourselves (so comm stays $LK), then report locked.
+if [ "\$1" = -f ]; then "\$0" --daemon </dev/null >/dev/null 2>&1 & exit 0; fi
+if [ "\$1" = --daemon ]; then
+  n=0
+  while [ ! -e "$T/stop" ] && [ \$n -lt 60 ]; do
+    sleep 0.5; n=\$((n+1))
+  done
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$T/bin/$LK"
+_lkpids() {
+  for _p in /proc/[0-9]*; do
+    [ "$(cat "$_p/comm" 2>/dev/null)" = "$LK" ] && echo "${_p#/proc/}"
+  done; :
+}
+_lkstop() {   # end every test locker and wait for them to go
+  touch "$T/stop"; _n=0
+  while [ -n "$(_lkpids)" ] && [ "$_n" -lt 40 ]; do
+    sleep 0.25; _n=$((_n+1))
+  done
+  rm -f "$T/stop"
+}
+_sysctl() {   # <behaviour>: hang | nobus | inactive
+  case "$1" in
+    hang)     printf '#!/bin/sh\nexec sleep 30\n' ;;
+    nobus)    printf '#!/bin/sh\necho "no bus" >&2\nexit 1\n' ;;
+    inactive) printf '#!/bin/sh\n[ "$1" = --user ] && [ "$2" = show ] &&'\
+' echo inactive\nexit 0\n' ;;
+  esac > "$T/bin/systemctl"
+  chmod +x "$T/bin/systemctl"
+}
+_dhook() {   # [env...] -> RC, timed into DT
+  RC=0; : > "$T/err"; _t0=$(date +%s)
+  env -u VIGILANCE_LOCK_ACTIVE_FILE VIGILANCE_LOCKER=$LK "$@" \
+    VIGILANCE_EDGE=lock VIGILANCE_KIND=act sh "$HOOK" lock \
+    >>"$T/out" 2>>"$T/err" || RC=$?
+  DT=$(( $(date +%s) - _t0 ))
+}
+
+# 1. a HUNG manager: the status query times out, the locker starts directly
+_sysctl hang
+_dhook
+[ "$RC" = 0 ] || fail "with the user manager hung the lock FAILED (rc=$RC):
+$(tail -3 "$T/err")"
+[ "$DT" -le 9 ] || fail "with the user manager hung the lock took ${DT}s,
+past the 10s hook budget's margin"
+[ -n "$(_lkpids)" ] || fail "rc 0 with the manager hung, but no locker runs"
+grep -q "did not answer a status query; starting $LK DIRECTLY" "$T/err" \
+  || fail "the direct start was not said aloud: $(cat "$T/err")"
+# ...and its exit crosses unlock, as ExecStopPost would have.
+printf 'lock %s\n' "$(date +%s)" > "$VIGILANCE_RUN_DIR/depth"
+_lkstop
+_n=0
+while ! grep -q 'cross unlock: lock -> open src=locker-exit' "$VIGILANCE_LOG" \
+    2>/dev/null && [ "$_n" -lt 20 ]; do sleep 0.25; _n=$((_n+1)); done
+grep -q 'cross unlock: lock -> open src=locker-exit' "$VIGILANCE_LOG" \
+  2>/dev/null || fail "the direct locker exited and nothing crossed unlock:
+the record stays at lock with nobody locked. Log: $(cat "$VIGILANCE_LOG" \
+2>/dev/null)"
+
+# 2. NO BUS at all: same answer, said with its cause
+_sysctl nobus
+_dhook
+[ "$RC" = 0 ] && [ -n "$(_lkpids)" ] || fail "with no user bus the lock
+failed (rc=$RC): $(tail -3 "$T/err")"
+_lkstop
+
+# 3. the manager answers but systemd-run HANGS
+_sysctl inactive
+printf '#!/bin/sh\nexec sleep 30\n' > "$T/bin/systemd-run"
+chmod +x "$T/bin/systemd-run"
+_dhook
+[ "$RC" = 0 ] && [ -n "$(_lkpids)" ] || fail "with systemd-run hung the
+lock failed (rc=$RC): $(tail -3 "$T/err")"
+[ "$DT" -le 9 ] || fail "with systemd-run hung the lock took ${DT}s"
+grep -q "systemd-run did not return within 3s" "$T/err" || fail "the hung
+systemd-run was not named: $(cat "$T/err")"
+_lkstop
+
+# 4. a direct start that does NOT lock is a failure, said plainly
+_sysctl hang
+printf '#!/bin/sh\nexit 1\n' > "$T/bin/$LK"
+_dhook
+[ "$RC" = 1 ] || fail "a direct locker that never came up returned rc=$RC"
+grep -q "the screen is NOT locked" "$T/err" || fail "a failed direct start
+did not say the screen is not locked"
+
+# 5. a NON-forking locker cannot confirm a lock without systemd
+_dhook VIGILANCE_LOCKER_TYPE=simple
+[ "$RC" = 1 ] || fail "a simple-type locker with no manager returned rc=$RC"
+grep -q "cannot confirm its own lock without systemd" "$T/err" || fail "the
+non-forking refusal did not say why"
+_sysctl_default; rm -f "$T/bin/systemd-run"
 
 pass

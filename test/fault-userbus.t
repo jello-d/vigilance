@@ -3,17 +3,16 @@
 #
 # FAULT: user-bus-killed.
 #
-# WHY IT MATTERS MORE NOW THAT THE REPO IS PUBLIC. Everything about the lock
-# depends on a per-user systemd bus: the provider starts swaylock as a transient
-# `--user` unit, locker-up asks systemd whether it is active, and the whole
-# design deliberately leans on systemd as its trust root. A reader on a stack
-# where that bus is absent or dead is the most likely outside integrator to hit
-# trouble, and the question is not whether the lock works (it cannot) but
-# whether vigilance SAYS SO or quietly reports a locked session.
+# WHY IT MATTERS. The provider starts swaylock as a transient `--user` unit
+# and locker-up asks systemd whether it is active, so the lock leaned on the
+# per-user manager. This once asserted that the lock FAILS loudly here, as the
+# honest answer. Since 2026-12-30 the answer is better: being locked does not
+# depend on systemd. The provider starts the locker directly, says so, and a
+# watcher crosses `unlock` when it exits.
 #
-# THE FALSE GREEN IS THE FAILURE. `go lock` returning 0 here would tell
-# lock-on-sleep.service the session is secured, and that unit reads nothing but
-# the exit status before letting the box suspend.
+# A FALSE GREEN IS STILL THE FAILURE: `go lock` returning 0 with no locker
+# running would tell lock-on-sleep.service the session is secured, so the
+# locker's presence is asserted, not only the exit status.
 #
 # THE USER MANAGER IS REALLY STOPPED, not simulated. The faults file forbids
 # faking a process, and DBUS_SESSION_BUS_ADDRESS trickery would be exactly that.
@@ -85,39 +84,39 @@ prove nothing. systemd-run --user still succeeded"
 fi
 
 # --- 1. THE LOCK MUST FAIL, LOUDLY -----------------------------------------
+# --- 1. WITH NO USER BUS THE SESSION STILL LOCKS ---------------------------
+# This case once asserted the lock FAILED here, loudly, as the honest answer:
+# the locker ran only as a --user unit. Being locked outranks the bookkeeping,
+# so the provider now starts the locker directly when the manager cannot be
+# reached, and a detached watcher crosses `unlock` when it exits.
 _rc=0
 "$VIGILANT" go lock >>"$T/out" 2>>"$T/stderr" || _rc=$?
-[ "$_rc" != 0 ] || fail "with no user bus, go lock reported SUCCESS. No locker
-can be started at all, so this is the false green that lets lock-on-sleep
-suspend the box with nothing guarding the session"
-locker_up && fail "a locker is somehow running with no user bus"
-said "HOOK FAILED" || fail "the provider could not start a locker and nothing
-was logged. The audit tier reads that log and is the tier of last resort"
+[ "$_rc" = 0 ] || { tail -5 "$T/stderr" >&2; fail "with no user bus, go lock
+failed (rc=$_rc): the session is not locked because systemd is down"; }
+await 10 locker_up || fail "go lock succeeded with no user bus, but no locker
+is running: a false green on the security edge"
 
-# --- 2. AND THE DIAGNOSIS MUST NAME THE BUS ---------------------------------
-# The provider explains its failure path rather than only reporting it, which is
-# right. But the explanation it had could only ever say one thing: it tested
-# `systemctl --user show-environment | grep WAYLAND_DISPLAY`, and with no bus
-# that command FAILS, produces nothing, and the grep therefore misses, so a
-# dead bus was reported as a missing WAYLAND_DISPLAY.
-#
-# That is worse than no diagnosis. It sends an integrator to import an
-# environment variable into a manager they cannot reach, on the most
-# security-critical edge there is, and the real cause is one line away.
-grep -q 'user bus' "$T/stderr" 2>/dev/null \
-  || grep -q 'user bus' "$T/out" 2>/dev/null \
-  || fail "the provider did not name the BUS as the cause. What it said was:
-$(grep -i 'swaylock provider' "$T/stderr" "$T/out" 2>/dev/null | tail -3)
-A dead bus reported as a missing WAYLAND_DISPLAY sends the reader to import a
-variable into a manager they cannot reach"
+# --- 2. AND IT SAYS WHY: the bus named, the direct start named --------------
+grep -q 'DIRECTLY, outside systemd' "$T/stderr" 2>/dev/null || fail "the
+direct locker start was not said aloud: $(grep -i 'swaylock provider' \
+"$T/stderr" 2>/dev/null | tail -3)"
+grep -qE 'user bus|did not answer' "$T/stderr" 2>/dev/null || fail "the
+provider did not name the unreachable manager as the cause"
 
-# --- 3. AND NOTHING MAY CLAIM THE SESSION IS SECURED -----------------------
-# The record says `lock` (the depth is committed before the act tier, on
-# purpose), so the tiers that ask about the MACHINE are the only defence.
-_vrc=0
-"$VIGILANT" verify lock >>"$T/out" 2>>"$T/stderr" || _vrc=$?
-[ "$_vrc" != 0 ] || fail "verify lock succeeded with no locker and no bus. That
-is the claim lock-on-sleep.service checks as ExecStartPost before a suspend"
+# --- 3. THE CHECKS AGREE THE SESSION IS SECURED ------------------------------
+"$VIGILANT" verify lock >>"$T/out" 2>>"$T/stderr" || fail "verify lock failed
+over a directly started locker: locker-up must see the PROCESS when the unit
+cannot be asked"
+
+# --- 3b. AND ITS EXIT IS AN UNLOCK ------------------------------------------
+# Without a unit there is no ExecStopPost; the watcher is what moves the
+# record, or the ladder would sit at `lock` over an unlocked session.
+pkill -x swaylock >/dev/null 2>&1 || true
+_open() { [ "$(depth)" = open ]; }
+await 10 _open || { logsince >&2; fail "the direct locker exited and the
+record stayed at '$(depth)': nothing crossed unlock"; }
+said 'cross unlock: lock -> open src=locker-exit' || fail "the unlock after a
+direct locker was not attributed to locker-exit"
 
 # --- 4. AND IT RECOVERS WHEN THE BUS COMES BACK ----------------------------
 # A transient fault that leaves the ladder unable to lock has become permanent.

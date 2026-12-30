@@ -91,12 +91,17 @@ command -v "$LOCKER" >/dev/null 2>&1 || {
 # bus at all. A file also lets a fixture model the state CHANGING mid-run,
 # which is the nature of a race, where a boolean could not express `activating`
 # and so agreed with the broken code.
-_unit_state() {   # -> systemd ActiveState
+#
+# `unreachable` IS ITS OWN ANSWER: the query timed out or failed outright
+# (`show` on an unknown unit succeeds, so a failure is the manager or its
+# bus). Read as `inactive` it sent every lock into a systemd-run that could
+# not succeed either; now it routes to the direct locker below.
+_unit_state() {   # -> systemd ActiveState, or `unreachable`
   if [ -n "${VIGILANCE_LOCK_ACTIVE_FILE:-}" ]; then
     _us=$(cat "$VIGILANCE_LOCK_ACTIVE_FILE" 2>/dev/null || true)
   else
-    _us=$(timeout -k 1 3 systemctl --user show "$UNIT" -p ActiveState \
-          --value 2>/dev/null || true)
+    _us=$(timeout -k 1 2 systemctl --user show "$UNIT" -p ActiveState \
+          --value 2>/dev/null) || _us=unreachable
   fi
   printf '%s\n' "${_us:-inactive}"
 }
@@ -109,8 +114,12 @@ SETTLE=${VIGILANCE_LOCK_SETTLE:-5}
 # Already up, or on its way: nothing to do. This check ALONE is a test-then-act
 # and the window between it and the systemd-run below is real; see the race
 # note down there.
-case "$(_unit_state)" in active|activating|reloading) exit 0 ;; esac
-timeout -k 1 3 systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
+#
+# THE BUDGET IS THE HOOK'S 10s, and every step below is bounded to fit it:
+# state 2s, the argv helper 3s, systemd-run 3s, a direct locker 3s. The
+# worst path (systemd-run hangs, then the direct start) is 9s.
+_st0=$(_unit_state)
+case "$_st0" in active|activating|reloading) exit 0 ;; esac
 
 # The argv comes from a separate helper so THIS file knows nothing about panel
 # counts, wallpapers or indicator sizing. That knowledge is HWDP's and leaves
@@ -129,18 +138,81 @@ timeout -k 1 3 systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
 # systemctl queries above are all that runs first, each now bounded. Being
 # locked beats the wallpaper: a slow helper means a plain lock, said aloud.
 _args=
-if command -v vigilance-lock-argv >/dev/null 2>&1; then
+_argv_done=
+_argv() {   # sets _args once: the helper's argv, or empty past its bound
+  [ -z "$_argv_done" ] || return 0
+  _argv_done=1
+  command -v vigilance-lock-argv >/dev/null 2>&1 || return 0
   _arc=0
-  _args=$(timeout -k 1 4 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
+  _args=$(timeout -k 1 3 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
   case "$_arc" in
-    0) ;;
     124|137)
       _args=
-      echo "swaylock provider: vigilance-lock-argv took over 4s; locking" \
+      echo "swaylock provider: vigilance-lock-argv took over 3s; locking" \
         "with a plain screen rather than waiting" >&2 ;;
-    *) ;;   # a helper that fails yields what it printed, as before
   esac
-fi
+  return 0   # a helper that fails yields what it printed, as before
+}
+
+# --- THE DIRECT LOCKER: being locked does not depend on systemd -----------
+# The locker runs as a --user unit because the unit IS the span of the lock
+# and its ExecStopPost is how an unlock is detected. That made locking depend
+# on the user manager answering: with it hung or gone, NOTHING could lock
+# (fault-userbus.t asserted exactly that, as the honest answer). Being locked
+# outranks the bookkeeping, so the locker is started directly instead, and a
+# detached watcher takes ExecStopPost's job: when the locker's process ends
+# it runs `go open` (src=locker-exit). Said aloud every time.
+#
+# ONLY A FORKING LOCKER: `swaylock -f` returns once it HAS locked, which is
+# the only confirmation available without systemd. And a locker already
+# running counts (a slow unit start may have won after all): two would race
+# for the session lock and the loser exit.
+_mine() {   # -> pids of OUR locker: by name, owned by this uid
+  for _mp in $(hook_proc_pids "$LOCKER" || true); do
+    [ -O "/proc/$_mp" ] && printf '%s\n' "$_mp"
+  done
+  return 0
+}
+
+_direct() {   # <why> -> exits: 0 a locker is up outside systemd, 1 not locked
+  echo "swaylock provider: $1; starting $LOCKER DIRECTLY, outside systemd" >&2
+  if [ "$LOCKER_TYPE" != forking ]; then
+    echo "swaylock provider: a $LOCKER_TYPE locker cannot confirm its own" \
+      "lock without systemd; the screen is NOT locked" >&2
+    exit 1
+  fi
+  if [ -z "$(_mine)" ]; then
+    _argv
+    hook_wayland || true
+    _uenv=
+    for _v in $LOCKER_UNSETENV; do _uenv="$_uenv -u $_v"; done
+    _drc=0
+    # shellcheck disable=SC2086
+    timeout -k 1 3 env $_uenv "$LOCKER" $LOCKER_ARGV $_args \
+      </dev/null >/dev/null || _drc=$?
+    [ "$_drc" = 0 ] || echo "swaylock provider: the direct $LOCKER exited" \
+      "$_drc" >&2
+  fi
+  _dp=$(_mine | tail -n 1)
+  if [ -z "$_dp" ]; then
+    echo "swaylock provider: no $LOCKER is running after the direct start;" \
+      "the screen is NOT locked" >&2
+    exit 1
+  fi
+  setsid sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 1; done
+VIGILANCE_SOURCE=locker-exit exec "$2" go open' vigilance-lock-watch \
+    "$_dp" "$_vigilant" </dev/null >/dev/null 2>&1 &
+  echo "swaylock provider: $LOCKER is up outside systemd (pid $_dp); its" \
+    "exit will cross unlock" >&2
+  exit 0
+}
+
+case "$_st0" in
+  unreachable) _direct "the user manager did not answer a status query" ;;
+  failed) timeout -k 1 2 systemctl --user reset-failed "$UNIT" \
+            >/dev/null 2>&1 || true ;;
+esac
+_argv
 
 # LOSING THE RACE IS NOT FAILING. Two requests can arrive together (a double
 # hotkey press, or a keybind and a logind Session.Lock in the same second) and
@@ -165,13 +237,20 @@ fi
 _unsetprop=
 [ -z "$LOCKER_UNSETENV" ] \
   || _unsetprop="--property=UnsetEnvironment=$LOCKER_UNSETENV"
-if systemd-run --user --collect --unit="$UNIT" \
+_src=0
+timeout -k 1 3 systemd-run --user --collect --unit="$UNIT" \
      --property=Type="$LOCKER_TYPE" \
      --property=GuessMainPID=no \
      --property="ExecStopPost=$_vigilant go open" \
      --setenv=VIGILANCE_SOURCE=locker-exit \
      $_unsetprop \
-     -- "$LOCKER" $LOCKER_ARGV $_args >/dev/null 2>&1; then
+     -- "$LOCKER" $LOCKER_ARGV $_args >/dev/null 2>&1 || _src=$?
+case "$_src" in
+  124|137)
+    case "$(_unit_state)" in active) exit 0 ;; esac
+    _direct "systemd-run did not return within 3s" ;;
+esac
+if [ "$_src" = 0 ]; then
   # STARTED IS NOT RUNNING. Measured in the guest: the unit genuinely started,
   # i3lock refused on Wayland and died in milliseconds, and `go lock` returned
   # rc=0 with no locker anywhere. A false green on the security edge, produced
@@ -204,6 +283,8 @@ if systemd-run --user --collect --unit="$UNIT" \
   while :; do
     case "$(_unit_state)" in
       active|activating|reloading) ;;   # alive; decide whether to keep watching
+      unreachable)
+        _direct "the user manager stopped answering after the start" ;;
       *)
         # SAY WHAT IS KNOWN AND NAME THE REQUIREMENT, not what the screen is
         # doing. Saying "the screen is NOT locked" is something this code cannot
@@ -223,6 +304,10 @@ if systemd-run --user --collect --unit="$UNIT" \
 " of the lock here and ExecStopPost is how an unlock is detected, so a locker"\
 " must hold the lock for its own lifetime. Its own output is in:"\
 " journalctl --user -u $UNIT" >&2
+        # A FORKING locker gone at once FAILED to lock (it would have held
+        # it): try it directly, with our own environment, before giving up.
+        [ "$LOCKER_TYPE" != forking ] \
+          || _direct "the unit's $LOCKER died on startup"
         exit 1 ;;
     esac
     # A FORKED LOCKER THAT IS ALIVE NOW IS SYSTEMD'S TO TRACK, so the immediate
@@ -245,6 +330,7 @@ while [ "$_w" -le "$SETTLE" ]; do
       echo "swaylock provider: $UNIT was started concurrently; locker is up" >&2
       exit 0 ;;
     activating|reloading) ;;          # still coming up; keep waiting
+    unreachable) _direct "the user manager stopped answering" ;;
     *) break ;;                       # inactive or failed; it is not coming
   esac
   _w=$((_w + 1))
@@ -264,7 +350,7 @@ echo "swaylock provider: could not start $UNIT" >&2
 # from one that succeeded without the variable, and both printed the
 # WAYLAND_DISPLAY advice: that sends a reader to import a variable INTO A
 # MANAGER THAT DOES NOT EXIST, while the real cause is one status check away.
-if _env=$(systemctl --user show-environment 2>/dev/null); then
+if _env=$(timeout -k 1 2 systemctl --user show-environment 2>/dev/null); then
   if ! printf '%s\n' "$_env" | grep -q '^WAYLAND_DISPLAY='; then
     echo "swaylock provider: the user manager has no WAYLAND_DISPLAY, so the" \
       "unit cannot reach the compositor. A session normally imports it" \
@@ -273,7 +359,8 @@ if _env=$(systemctl --user show-environment 2>/dev/null); then
 else
   echo "swaylock provider: cannot reach the user bus, so NO transient unit" \
     "can be started at all. The locker runs as a --user unit, so a dead or" \
-    "absent per-user systemd instance disables locking entirely" \
+    "absent per-user systemd instance would disable locking entirely" \
     "(check: systemctl --user show-environment)." >&2
+  _direct "there is no user bus"
 fi
-exit 1
+_direct "systemd-run could not start $UNIT"
