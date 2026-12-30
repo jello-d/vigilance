@@ -1423,6 +1423,7 @@ _run_hooks() {   # edge from [suffix]
   HOOKS_NA_NAMES=
   HOOKS_SKIP=0
   HOOKS_SKIP_NAMES=
+  HOOKS_FAILED=0
   if [ -z "$_list" ]; then return 0; fi
   _fails=0
   # THE KIND STRING IS THE SAME FOR EVERY HOOK ON THIS EDGE, so it is computed
@@ -1505,6 +1506,7 @@ _run_hooks() {   # edge from [suffix]
   done <<EOF
 $_list
 EOF
+  HOOKS_FAILED=$_fails
   if [ "$_fails" -gt 0 ]; then return 1; fi
   return 0
 }
@@ -1596,6 +1598,14 @@ _cross_one() {   # edge leaving to [note]
   # actually collide.
   _crc=0
   _run_hooks "$1" "$2" || _crc=1
+  # EVERY CROSSING SAYS WHAT ITS ACT TIER DID. `cross wake ... src=resume`
+  # read as a clean wake on 2026-12-29 while every hook able to power the
+  # panel on had declined; "n/a: 05-dpms" on the next line would have said
+  # so at once. One record, counts and names, never a bare "ok".
+  _co_m="$HOOKS_CHECKED done"
+  [ "$HOOKS_NA" = 0 ] || _co_m="$_co_m, $HOOKS_NA n/a:$HOOKS_NA_NAMES"
+  [ "$HOOKS_FAILED" = 0 ] || _co_m="$_co_m, $HOOKS_FAILED FAILED"
+  _log "  acted $1: $_co_m"
   # AN ACT TIER THAT RAN NOTHING BECAUSE EVERYTHING WIRED TO IT IS BLOCKED
   # CANNOT CLAIM THE EDGE. Measured live 2026-10-04: `cross lock: open -> lock`
   # with both wired hooks dangling after a layout change, rc=0, and a clean
@@ -1639,6 +1649,100 @@ _cross_one() {   # edge leaving to [note]
 # wrapper rather than a trap, because a trap is global and this file
 # deliberately sets none; and because cmd_go has eight return points, every one
 # of which must release.
+# --- trust, but verify: a record is never stood on unchecked ---------------
+# MEASURED 2026-12-29, the incident these exist for. A resume recorded `lock`
+# while its power-on step could not reach the compositor, so the panel stayed
+# off. Every restore request after that (the keypress waker, swayidle's
+# resume, the display-on key pressed eleven times) declined against the
+# record, and the standing recheck found the drift and only logged it. The
+# record said lit; nothing ever looked; a human rebooted blind.
+#
+# So a DECLINE is audited (it is a claim that the machine is already right),
+# and drift at a LIT rung is REPAIRED in place by re-running the act tier of
+# the edge that lights the machine, without moving the ladder. That is always
+# safe: the ladder may refuse to go down, never to come up, and every lit act
+# is an idempotent re-assert (a level nobody saved is left alone). A DARK
+# rung's drift is reported, never repaired: darkening is never a repair.
+
+_rung_lit() {   # rung -> 0 if the rung is a lit one
+  [ "$(_lt | awk -v r="$1" '$1 == r { print $4; exit }')" = lit ]
+}
+
+_lit_edge() {   # -> the ascent edge into the deepest lit rung (`wake`)
+  _lt | awk '$4 == "lit" && $3 != "-" { e = $3 } END { print e }'
+}
+
+_relight() {   # <rung> <why> -> 0 repaired, 1 still drifted or not repairable
+  if ! _rung_lit "$1"; then
+    _log "  not repaired: '$1' is a dark rung, and darkening is never a repair"
+    return 1
+  fi
+  _rl_e=$(_lit_edge)
+  _rl_rc=0
+  _run_hooks "$_rl_e" "$1" || _rl_rc=$?
+  _rl_act="$HOOKS_CHECKED done"
+  [ "${HOOKS_NA:-0}" = 0 ] || _rl_act="$_rl_act, $HOOKS_NA n/a:$HOOKS_NA_NAMES"
+  [ "$_rl_rc" = 0 ] || _rl_act="$_rl_act, some FAILED"
+  _rl_vrc=0
+  ALERT_DEFER=1
+  _rl_v=$(cmd_verify 2>&1) || _rl_vrc=$?
+  ALERT_DEFER=
+  _rl_v=$(_flatten "$_rl_v")
+  if [ "$_rl_vrc" = 0 ]; then
+    _log "REPAIRED at '$1' ($2): re-asserted '$_rl_e' in place ($_rl_act);"\
+" $_rl_v"
+    return 0
+  fi
+  _log "STILL-DRIFTED at '$1' ($2) after re-asserting '$_rl_e' in place"\
+" ($_rl_act): $_rl_v"
+  return 1
+}
+
+# A FRESH RUNG MAY NOT HAVE SETTLED: a monitor leaving DDC standby takes
+# seconds, and this is why a crossing's own verify is deferred to the next
+# pass. A decline straight after a crossing still checks and still repairs
+# (the repair is harmless), but an unconfirmed repair there is named
+# UNSETTLED, not drift, and the standing recheck gives the verdict.
+AUDIT_SETTLE=${VIGILANCE_AUDIT_SETTLE:-20}
+
+_audit_rung() {   # <why> -> 0 always: a decline's answer does not change
+  _ar_r=$(_depth)
+  # A DEFAULT IS NOT A CLAIM (see _enforce_recheck): with no record, `open`
+  # is a fallback, and judging the screen by it would cry drift over a
+  # greeter that correctly put the monitor in standby.
+  if [ "$(_depth_at)" -le 0 ]; then
+    AUDIT_RESULT=unverified
+    _log "UNVERIFIED at '$_ar_r' ($1): no record, so nothing to check against"
+    return 0
+  fi
+  _ar_rc=0
+  ALERT_DEFER=1
+  _ar_v=$(cmd_verify 2>&1) || _ar_rc=$?
+  ALERT_DEFER=
+  _ar_v=$(_flatten "$_ar_v")
+  case "$_ar_rc" in
+    0) AUDIT_RESULT=verified
+       _log "VERIFIED at '$_ar_r' ($1): $_ar_v"; return 0 ;;
+    "$HOOK_NA") AUDIT_RESULT=unverified
+       _log "UNVERIFIED at '$_ar_r' ($1): $_ar_v"; return 0 ;;
+  esac
+  _ar_age=$(_elapsed "$(_depth_at)") || _ar_age=0
+  if [ "$_ar_age" -lt "$AUDIT_SETTLE" ]; then
+    AUDIT_RESULT=unsettled
+    _log "UNSETTLED at '$_ar_r' ($1, entered ${_ar_age}s ago): $_ar_v"
+    _relight "$_ar_r" "$1" >/dev/null 2>&1 || true
+    return 0
+  fi
+  AUDIT_RESULT=drift
+  _log "DRIFT at '$_ar_r' ($1): $_ar_v"
+  if _relight "$_ar_r" "$1"; then
+    AUDIT_RESULT=repaired
+    _alert drift-repaired "'$_ar_r' did not match its record (found by a"\
+" $1) and was repaired in place; see the log"
+  fi
+  return 0
+}
+
 cmd_go() {   # <state> [force|only|atleast]
   _crossing_begin
   _gorc=0
@@ -1669,6 +1773,13 @@ _cmd_go() {   # <state> [force|only|atleast]
     return 2
   fi
   mkdir -p "$RUN_DIR" "$STATE_ROOT"
+  AUDIT_RESULT=
+  # A REPAIR ASKED FOR A RUNG AS JUDGED AT ONE MOMENT (the recheck sets this):
+  # if an edge has crossed since, the judgement is about a rung we left.
+  if [ -n "${GO_EXPECT_AT:-}" ] && [ "$(_depth_at)" != "$GO_EXPECT_AT" ]; then
+    _log "  not repaired: an edge was crossed before the repair could start"
+    return 0
+  fi
 
   # A SECURITY REQUEST MAY DEEPEN THE MACHINE, NEVER RAISE IT.
   #
@@ -1705,6 +1816,7 @@ _cmd_go() {   # <state> [force|only|atleast]
       # match can anchor on the ASSERTED one: "already at 'sleep'" alone cannot
       # satisfy an assertion about `lock` without teaching awk the rank order.
       log "already at '$(_depth)', deeper than '$_to'; not raising"
+      _audit_rung "declined request src=$(_src_tag)"
       # RULED OUT, WITH THE MEASUREMENT: the deeper rung CANNOT be
       # repaired in place, and this is where somebody will think of it again.
       #
@@ -1780,6 +1892,7 @@ _cmd_go() {   # <state> [force|only|atleast]
       # LOGGED rather than silent, and the words mirror the other side so the
       # audit tier can anchor on the asserted rung either way.
       log "already at '$(_depth)', shallower than '$_to'; not descending"
+      _audit_rung "declined request src=$(_src_tag)"
       return 0
     fi
     _mode=
@@ -1789,6 +1902,7 @@ _cmd_go() {   # <state> [force|only|atleast]
     _dfrom=$(_depth_of "$(_depth)") || _dfrom=0
     if [ "$_dfrom" -eq "$_dto" ]; then
       log "already at '$_to'; nothing to do"
+      _audit_rung "declined request src=$(_src_tag)"
       return 0
     fi
     # One step, in the direction of the target, regardless of distance.
@@ -1842,6 +1956,7 @@ _cmd_go() {   # <state> [force|only|atleast]
       return 0
     fi
     log "already at '$_to'; nothing to do"
+    _audit_rung "declined request src=$(_src_tag)"
     return 0
   fi
 
@@ -3603,7 +3718,13 @@ _rep_cadence() {
   # statement about a verify that really happened and was really believed,
   # not about one that ran and was then discarded for racing a crossing.
   _cd_seen=$(cat "$STATE_ROOT/recheck-verified" 2>/dev/null || true)
-  case "${_cd_seen:-}" in ''|*[!0-9]*) _cd_seen=0 ;; esac
+  # "<entered> <rung> <checked>": a stamp for a different entry is no stamp.
+  _cd_chk=${_cd_seen##* }
+  if [ "${_cd_seen% *}" = "$_cd_at $_cd_rung" ]; then
+    case "$_cd_chk" in ''|*[!0-9]*) _cd_seen=0 ;; *) _cd_seen=$_cd_chk ;; esac
+  else
+    _cd_seen=0
+  fi
   if ! _cd_age=$(_elapsed "$_cd_at"); then
     _r_warn "the depth record is ahead of the clock, so whether this rung has"\
 " been verified since it was entered cannot be said"
@@ -5175,13 +5296,17 @@ _enforce_recheck() {   # from
   # So: the rung was entered since we last verified it -> check EVERYTHING, no
   # throttling. Otherwise the peripheral hooks may skip, and what remains every
   # minute is the handful that answer a security question.
+  # THE STAMP NAMES THE RUNG ENTRY IT VERIFIED: "<entered> <rung> <checked>".
+  # A bare entry epoch let a rung entered in the SAME SECOND as the last one
+  # verified pass as already checked, so its full verify never ran (found by
+  # relight.t, lock entered in the second open was). `<checked>` is when the
+  # verdict was kept, which report's cadence line states.
   _rq_seen=$STATE_ROOT/recheck-verified
   _rq_last=$(cat "$_rq_seen" 2>/dev/null || true)
-  case "${_rq_last:-}" in ''|*[!0-9]*) _rq_last=0 ;; esac
-  if [ "$_rq_t" -gt "$_rq_last" ]; then
-    VIGILANCE_RECHECK=
-  else
+  if [ "${_rq_last% *}" = "$_rq_t $_rq_d" ]; then
     VIGILANCE_RECHECK=1
+  else
+    VIGILANCE_RECHECK=
   fi
   export VIGILANCE_RECHECK
   # ALERTS ARE THE RECHECK'S TO RAISE, not its verify's. Set across the call
@@ -5201,9 +5326,15 @@ _enforce_recheck() {   # from
   # RECORDED ONLY ON A KEPT VERDICT, and only below the discard checks above: a
   # pass whose answer was thrown away has verified nothing, so the next one must
   # still treat the transition as unverified.
-  printf '%s\n' "$_rq_t" > "$_rq_seen" 2>/dev/null || true
+  printf '%s %s %s\n' "$_rq_t" "$_rq_d" "$(date +%s)" > "$_rq_seen" \
+    2>/dev/null || true
   case "${_rvrc:-0}" in
-    0) return 0 ;;
+    # THE FIRST VERDICT AFTER A RUNG CHANGE IS LOGGED, ok or not: a crossing
+    # whose check passed must leave a line saying so, or "no failure
+    # recorded" cannot be told from "never checked". Later passes stay quiet.
+    0) [ -n "$VIGILANCE_RECHECK" ] \
+         || _log "VERIFIED at '$1' (first check since it was entered): $_rv"
+       return 0 ;;
     # NOT DRIFT. Drift means we looked and the machine was wrong; 78 means
     # nothing is wired to look. Raising it here would alert every minute about
     # a static wiring fact, and an alert that fires on a correct machine is
@@ -5213,6 +5344,21 @@ _enforce_recheck() {   # from
   esac
   echo "enforce: $_rv"
   _log "STILL-DRIFTED at '$1': $_rv"
+  # A LIT RUNG IS REPAIRED THROUGH cmd_go, never beside it: a restore request
+  # at the rung just judged, whose decline audit re-asserts the lit act tier
+  # in place (see _audit_rung). So the repair is serialised by the crossing
+  # lock like every actuation, and GO_EXPECT_AT makes it a no-op if an edge
+  # crossed in between: a repair racing `sleep` would re-light its screen.
+  # _audit_rung alerts on a repair; a drift it could not repair is ours.
+  if _rung_lit "$1" \
+     && ( VIGILANCE_SOURCE=recheck; export VIGILANCE_SOURCE
+          GO_EXPECT_AT=$_rq_t
+          # The recheck's verdict is the deferred, settled one already.
+          AUDIT_SETTLE=0
+          cmd_go "$1" atmost >/dev/null 2>&1 || true
+          [ "${AUDIT_RESULT:-}" = repaired ] ); then
+    return 1
+  fi
   _alert drift "the machine is at '$1' but no longer matches it: $_rv"
   return 1
 }

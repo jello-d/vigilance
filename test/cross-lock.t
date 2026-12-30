@@ -233,5 +233,10 @@ _want "_set_depth"        '_set_depth "'              "_cross_one"
 _want "the act tier"      '_run_hooks "$1" "$2" ||'   "_cross_one"
 _want "_cross_one"        '_cross_one "'              "_cmd_go"
 _want "the crossing lock" '_crossing_begin'           "cmd_go"
+# THE IN-PLACE REPAIR is an act tier outside _cross_one, so it gets the same
+# funnel: _relight only from the decline audit, the audit only from _cmd_go.
+# The standing recheck repairs by CALLING cmd_go, never _relight directly.
+_want "the lit repair"    '_relight "'                "_audit_rung"
+_want "the decline audit" '_audit_rung "'             "_cmd_go"
 
 pass

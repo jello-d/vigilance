@@ -116,6 +116,36 @@ hook_intent() {   # edge -> dark | lit | none
   esac
 }
 
+# --- which compositor socket ------------------------------------------------
+# A CALLER'S ENVIRONMENT IS A CLAIM, NOT A FACT. vigilance-resume is a system
+# unit run as the user: it has XDG_RUNTIME_DIR and no WAYLAND_DISPLAY, so
+# wlopm refused ("WAYLAND_DISPLAY is not set"), `dpms` called that "nothing
+# to bring back", and a resume from suspend recorded `lock` over a panel still
+# powered off. Every later restore request trusted that record (2026-12-29).
+#
+# So: an inherited value is used only if its socket EXISTS; otherwise the
+# user's runtime dir is asked, and exactly one `wayland-*` socket is the
+# answer. Two is ambiguity, not ours to resolve by guessing: it returns 1 and
+# the caller declines or fails as it would with none. `*.lock` files are not
+# sockets and `-S` skips them.
+hook_wayland() {   # -> 0 with WAYLAND_DISPLAY naming a live socket, else 1
+  _hw_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+  case "${WAYLAND_DISPLAY:-}" in
+    '') ;;
+    /*) [ -S "$WAYLAND_DISPLAY" ] && return 0 ;;
+    *) [ -S "$_hw_dir/$WAYLAND_DISPLAY" ] && return 0 ;;
+  esac
+  _hw_one=
+  for _hw_s in "$_hw_dir"/wayland-*; do
+    [ -S "$_hw_s" ] || continue
+    [ -z "$_hw_one" ] || return 1
+    _hw_one=${_hw_s##*/}
+  done
+  [ -n "$_hw_one" ] || return 1
+  WAYLAND_DISPLAY=$_hw_one
+  export WAYLAND_DISPLAY
+}
+
 # --- brightnessctl-backed save/restore --------------------------------------
 # Every LED and backlight here is written through brightnessctl, never raw
 # sysfs. Access comes from udev/99-vigilance.rules, which grants the `vigilant`
@@ -225,6 +255,9 @@ hook_screen_luma() {   # [output]
   # it: `grim -c` composites the pointer, `import` has no equivalent and is
   # stated as blind to one. A supplied grabber inherits that, so a peak reading
   # is only ever as good as the frame it was handed.
+  # A caller without WAYLAND_DISPLAY (a system unit) still gets the
+  # session's socket, instead of grim guessing `wayland-0`.
+  hook_wayland || true
   _slg=
   if [ -n "${VIGILANCE_SCREEN_GRAB:-}" ]; then
     [ -z "$_slo" ] || return 0

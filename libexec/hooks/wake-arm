@@ -90,14 +90,9 @@ fi
 # --- dark --------------------------------------------------------------------
 # NO WAYLAND COMPOSITOR IS n/a: nothing here can listen for a keypress, and
 # nothing wlroots-shaped darkened the screen either (`dpms` declines the same
-# way). An X11 session wakes on input by itself.
-_sock=${WAYLAND_DISPLAY:-}
-case "$_sock" in
-  '') exit 78 ;;
-  /*) ;;
-  *) _sock=${XDG_RUNTIME_DIR:-/nonexistent}/$_sock ;;
-esac
-[ -S "$_sock" ] || exit 78
+# way). An X11 session wakes on input by itself. The socket is FOUND
+# (hook_wayland), so a caller without WAYLAND_DISPLAY still arms the waker.
+hook_wayland || exit 78
 
 if [ "$_kind" = verify ]; then
   if ! _wk=$(_live); then

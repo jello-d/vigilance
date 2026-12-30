@@ -140,6 +140,15 @@ wishes are visible.
         facts shared with the watchdog), unnamed-bound.t (the framework: the
         dispatch, both bounds, the dark-edge refusal, precedence for a
         nameable hold, the veto, and the view)
+    37  no record is stood on unchecked: every decline verifies the rung and
+        logs the verdict, every crossing logs what its act tier did, and a
+        LIT rung found dark is repaired in place (never a dark one)
+        relight.t (the 2026-12-29 resume, the display key at `open`,
+        UNSETTLED, the dark-rung refusal, the recheck's repair through
+        cmd_go), cross-lock.t section 6 (the repair's funnel)
+    38  a caller's environment is a claim: a compositor socket is found, and
+        one that will not answer is a failure, not "nothing to do"
+        dpms.t (discovery, two sockets, an unanswering one), wake-arm.t
 
 ### Why the idle reading has two ceilings and not one
 
@@ -168,8 +177,16 @@ deploy touching it opened this window.
 ### Where supervision ACTS, and what makes each case safe
 
 Invariants 31, 35 and 36 are the only exceptions to "supervision reports, it
-does not act", so it is worth stating why none of them is the return of
-`enforce`'s forcing.
+does not act" that can move the LADDER, so it is worth stating why none of
+them is the return of `enforce`'s forcing.
+
+Invariant 37 acts too and never moves it: a LIT rung found dark has the
+`wake` act tier re-run in place. It is safe for the reason invariant 2 is:
+bringing the machine UP is never refused, and every lit act only re-asserts.
+The repair goes through `cmd_go` (src=recheck), so it is serialised like
+every actuation, and is a no-op if an edge crossed after the verdict. Its
+cause was a resume that recorded `lock` over a powered-off panel; every
+restore request then declined against the record and nothing looked.
 
 THE THREE ARE TWO QUESTIONS, not three. Invariant 31 and invariant 36 are the
 SAME finding reached by different evidence, which is why they share their

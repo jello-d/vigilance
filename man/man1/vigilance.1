@@ -88,7 +88,7 @@ is its mirror, for a RESTORE gesture: it raises toward the state and never
 descends toward it, so a key meaning "turn the display back on" brings a dark
 machine up to
 .B lock
-and does nothing at all when the screen is already lit. Given the plain verb
+and moves nothing when the ladder is already lit. Given the plain verb
 such a key LOCKS a machine in use, because
 .B go
 travels whichever way reaches the target. Use
@@ -96,6 +96,42 @@ travels whichever way reaches the target. Use
 where the intent is to secure, and
 .B atmost
 where it is to restore.
+.SS A decline is verified, never trusted
+Every request the ladder declines ("already at", "deeper than", "shallower
+than") is a claim that the machine already matches the record, so it runs
+the current rung's
+.I verify
+tier before answering and logs the verdict:
+.BR VERIFIED ,
+.BR UNVERIFIED
+(nothing could check), or
+.BR DRIFT .
+Drift at a LIT rung
+.RB ( open ", " lock )
+is REPAIRED in place: the
+.B wake
+act tier runs again without moving the ladder, the rung is verified again, and
+the log says
+.B REPAIRED
+or
+.BR STILL\-DRIFTED .
+This is always safe, since the ladder may refuse to go down and never to come
+up, and a lit act only re\-asserts (a level nobody saved is left alone). A
+repair raises a
+.B drift\-repaired
+alert, because something upstream is still wrong. Drift at a DARK rung is
+reported and never repaired: darkening is never a repair. Within
+.B VIGILANCE_AUDIT_SETTLE
+seconds of entering the rung, an unconfirmed repair is logged as
+.B UNSETTLED
+instead, and the standing recheck gives the verdict.
+.PP
+So the display\-on key works at
+.B open
+too: over a dark panel it relights it, and over a lit one it changes nothing.
+Every crossing also logs what its act tier did
+.RB ( "  acted wake: 5 done, 3 n/a: 04\-wake\-arm 05\-dpms ..." ),
+and the standing recheck logs its first verdict on each new rung, ok or not.
 .PP
 .B "vigilant go suspend"
 does NOT suspend. It fires that edge's hooks, invoked BY the unit ordered
@@ -699,6 +735,13 @@ the overdue bound securing a session whose
 .B lock
 edge never fired. Only that edge: a dark one is re-armed, never forced.
 .TP
+.B recheck
+the standing recheck repairing a LIT rung it found not matching its record:
+it asks
+.B "go <rung> atmost"
+at the rung it judged, so the repair goes through the crossing lock like
+every actuation, and does nothing if an edge crossed in between.
+.TP
 .B rescue
 the panic key.
 .TP
@@ -1153,6 +1196,10 @@ per-hook bound, seconds (default 10)
 .TP
 .B VIGILANCE_AUDIT_TIMEOUT
 the audit tier's larger bound (default 60)
+.TP
+.B VIGILANCE_AUDIT_SETTLE
+seconds after a rung is entered during which a declined request's
+unconfirmed repair is UNSETTLED rather than drift (default 20)
 .TP
 .B VIGILANCE_POWER_KEY_DEBOUNCE
 seconds within which a second power-key event is the same press (default 2):

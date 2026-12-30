@@ -347,8 +347,8 @@ t report
 = dpms-claims-success-with-no-wlopm
 f libexec/hooks/dpms
 t dpms
--   exit 78
-+   exit 0
+- if ! command -v wlopm >/dev/null 2>&1; then
++ if false; then
 
 = dpms-dark-rung-powers-outputs-on
 f libexec/hooks/dpms
@@ -356,11 +356,77 @@ t dpms
 -   dark) _want=off ;;
 +   dark) _want=on ;;
 
-= dpms-dark-decline-reads-as-done
+= dpms-unanswering-socket-reads-as-na
 f libexec/hooks/dpms
 t dpms
-- [ "$_want" = off ] && _na=78
-+ [ "$_want" = off ] && _na=0
+- if ! _state=$(wlopm 2>/dev/null); then
++ if ! _state=$(wlopm 2>/dev/null || true); then
+
+= dpms-trusts-the-callers-environment
+f libexec/hooks/dpms
+t dpms
+- if ! hook_wayland; then
++ if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+
+= hook-wayland-guesses-between-two-sockets
+f lib/hook_lib
+t dpms
+-     [ -z "$_hw_one" ] || return 1
++     :
+
+= hook-wayland-trusts-a-dead-name
+f lib/hook_lib
+t wake-arm
+-     *) [ -S "$_hw_dir/$WAYLAND_DISPLAY" ] && return 0 ;;
++     *) return 0 ;;
+
+= wake-arm-needs-an-inherited-display
+f libexec/hooks/wake-arm
+t wake-arm
+- hook_wayland || exit 78
++ [ -n "${WAYLAND_DISPLAY:-}" ] || exit 78
+
+= go-decline-does-not-verify
+f bin/vigilant
+t relight
+-   _ar_v=$(cmd_verify 2>&1) || _ar_rc=$?
++   _ar_v=ok
+
+= go-decline-finds-drift-and-leaves-it
+f bin/vigilant
+t relight
+-   if _relight "$_ar_r" "$1"; then
++   if false; then
+
+= relight-darkens-or-lights-a-dark-rung
+f bin/vigilant
+t relight
+-   if ! _rung_lit "$1"; then
++   if false; then
+
+= go-decline-ignores-the-settle-window
+f bin/vigilant
+t relight
+-   if [ "$_ar_age" -lt "$AUDIT_SETTLE" ]; then
++   if false; then
+
+= recheck-only-reports-lit-drift
+f bin/vigilant
+t relight
+-   if _rung_lit "$1" \
++   if false \
+
+= recheck-first-verdict-left-unlogged
+f bin/vigilant
+t relight
+-     0) [ -n "$VIGILANCE_RECHECK" ] \
++     0) true \
+
+= crossing-hides-what-its-act-tier-did
+f bin/vigilant
+t relight
+-   _log "  acted $1: $_co_m"
++   :
 
 = dpms-verify-only-sees-off-outputs
 f libexec/hooks/dpms
@@ -838,8 +904,8 @@ t coverage
 = recheck-never-forces-a-verify-after-a-transition
 f bin/vigilant
 t standing-recheck
--   if [ "$_rq_t" -gt "$_rq_last" ]; then
-+   if false; then
+-   if [ "${_rq_last% *}" = "$_rq_t $_rq_d" ]; then
++   if true; then
 
 = throttle-applies-to-an-explicit-verify
 f lib/hook_lib

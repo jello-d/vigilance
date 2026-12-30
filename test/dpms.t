@@ -7,8 +7,8 @@
 # every view on dragonfly), and the gate for a box where it might is the
 # integrator's WIRING, not this hook. So what is asserted now is the shape:
 # each direction does its own half and never the other's, an edge with no
-# intent does nothing, a verify only reads, and a decline at a dark edge is
-# 78 so a tier where nothing darkened cannot read as one that did.
+# intent does nothing, a verify only reads, no socket is 78 and a socket
+# that will not answer is 1, in both directions.
 #
 # STUBBING wlopm IS WITHIN THE RULES. The substrate rule is that actuators may
 # be stubbed and the TRUST ROOT may not: a stubbed `systemctl` lies about system
@@ -23,6 +23,19 @@ scenario_init dpms
 DPMS=$HERE/libexec/hooks/dpms
 CALLS=$T/wlopm-calls
 
+# THE SOCKET IS FOUND, NOT INHERITED. Every case runs with WAYLAND_DISPLAY
+# EMPTY and a runtime dir holding one real `wayland-*` socket, so the hook's
+# own discovery is what every case exercises: the resume unit that lost the
+# incident has no WAYLAND_DISPLAY at all. A real socket, because `-S`.
+command -v python3 >/dev/null 2>&1 || fail "the test host lacks python3"
+_sock() {   # <path>
+  python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$1"
+}
+mkdir -p "$T/run" "$T/norun" "$T/tworun"
+_sock "$T/run/wayland-9"
+_sock "$T/tworun/wayland-1"; _sock "$T/tworun/wayland-2"
+
 # A recorder wlopm. With no arguments it LISTS (the hook uses a bare `wlopm` as
 # its "can we talk to a compositor at all" probe); with arguments, it records.
 _stub_wlopm() {   # <listing>
@@ -36,8 +49,9 @@ EOF
   chmod +x "$T/stub/wlopm"
 }
 
-_run() {   # <edge> [kind]
-  VIGILANCE_EDGE="$1" VIGILANCE_KIND="${2:-act}" \
+_run() {   # <edge> [kind] [runtime-dir]
+  XDG_RUNTIME_DIR="${3:-$T/run}" WAYLAND_DISPLAY= \
+    VIGILANCE_EDGE="$1" VIGILANCE_KIND="${2:-act}" \
     VIGILANCE_INTENT="$(_intent "$1")" \
     PATH="$T/stub:$PATH" "$DPMS" "$1" 2>>"$T/stderr"
 }
@@ -118,25 +132,53 @@ DP-2 off"
 _run sleep verify || fail "dpms verify failed with every output off at sleep"
 [ ! -s "$CALLS" ] || fail "dpms verify WROTE to the compositor at a dark rung"
 
-# --- NO REACHABLE COMPOSITOR IS n/a, NOT FAILURE ---------------------------
-# These hooks also run in MACHINE scope, where the greeter's session may not be
-# ours to talk to. A hook that failed there would alert on every greeter edge,
-# which is how a supervisor teaches its human to ignore it.
+# --- NO COMPOSITOR SOCKET IS n/a, in both directions ----------------------
+# These hooks also run in MACHINE scope, where the greeter's session may not
+# be ours to talk to: no socket for this uid means nothing here to drive.
+: > "$CALLS"
+_stub_wlopm "DP-1 off"
+for _e in wake sleep; do
+  _rc=0; _run "$_e" act "$T/norun" || _rc=$?
+  [ "$_rc" = 78 ] || fail "dpms exited $_rc at '$_e' with no compositor
+socket at all; nothing here to drive is n/a (78)"
+done
+[ ! -s "$CALLS" ] || fail "dpms drove wlopm with no socket: $(cat "$CALLS")"
+
+# TWO SOCKETS IS AMBIGUITY, and guessing one is not ours to do.
+_rc=0; _run wake act "$T/tworun" || _rc=$?
+[ "$_rc" = 78 ] || fail "dpms exited $_rc with two compositor sockets; it
+must not pick one by guessing"
+
+# ...and an INHERITED value naming a live socket wins over discovery.
+: > "$CALLS"
+_stub_wlopm "DP-1 off"
+XDG_RUNTIME_DIR="$T/tworun" WAYLAND_DISPLAY=wayland-2 VIGILANCE_EDGE=wake \
+  VIGILANCE_KIND=act VIGILANCE_INTENT=lit PATH="$T/stub:$PATH" "$DPMS" wake \
+  2>>"$T/stderr" || fail "dpms failed with WAYLAND_DISPLAY naming a live socket"
+grep -qx -- "--on \*" "$CALLS" || fail "an inherited live WAYLAND_DISPLAY was
+not used"
+
+# --- A SOCKET THAT WILL NOT ANSWER IS A FAILURE, in both directions --------
+# At a lit edge this was 0, "nothing switched off to bring back": false, since
+# this hook is what switched it off. That 0 recorded `lock` over a powered-off
+# panel on 2026-12-29.
 mkdir -p "$T/stub"
 printf '#!/bin/sh\nexit 1\n' > "$T/stub/wlopm"
 chmod +x "$T/stub/wlopm"
-_run wake || fail "dpms treated an unreachable compositor as a FAILURE; a
-device that will not answer is absent, not drift"
+for _e in wake sleep; do
+  _rc=0; _run "$_e" || _rc=$?
+  [ "$_rc" = 1 ] || fail "dpms exited $_rc at '$_e' when a compositor socket
+was there and wlopm could not talk to it; that is a power state nobody
+drove, a FAILURE, not n/a"
+done
+grep -q "cannot list its outputs" "$T/stderr" || fail "the unreachable
+compositor failure did not say what it could not do"
 
-_rc=0; _run sleep || _rc=$?
-[ "$_rc" = 78 ] || fail "dpms exited $_rc at a dark edge with no reachable
-compositor; it darkened nothing, so it must decline (78), not confirm (0)"
-
-# An empty listing is the same case: talking to something that reports no
-# outputs is not a compositor we can act on.
+# An empty listing is n/a: a compositor with no outputs has nothing to drive.
 printf '#!/bin/sh\n[ $# -eq 0 ] && exit 0\nexit 0\n' > "$T/stub/wlopm"
 chmod +x "$T/stub/wlopm"
-_run wake || fail "dpms failed on an empty output listing"
+_rc=0; _run wake || _rc=$?
+[ "$_rc" = 78 ] || fail "dpms exited $_rc on an empty output listing, not 78"
 
 # --- wlopm ABSENT entirely degrades gracefully -----------------------------
 # wlopm lives in /usr/bin next to coreutils here, so "absent" cannot be arranged
@@ -156,8 +198,8 @@ done
 # reported an edge where every hook CONFIRMED: the conflation the n/a
 # contract was added to break, still living in the older plugins.
 _rc=0
-VIGILANCE_EDGE=wake VIGILANCE_KIND=act VIGILANCE_INTENT=lit \
-  PATH="$T/nowlopm" "$DPMS" wake 2>>"$T/stderr" || _rc=$?
+XDG_RUNTIME_DIR="$T/run" VIGILANCE_EDGE=wake VIGILANCE_KIND=act \
+  VIGILANCE_INTENT=lit PATH="$T/nowlopm" "$DPMS" wake 2>>"$T/stderr" || _rc=$?
 [ "$_rc" = 78 ] || fail "with wlopm absent dpms exited $_rc, not 78. It must
 DECLINE: a shipped plugin has to degrade gracefully on a box without its tool,
 and 0 would count it as a hook that checked something"

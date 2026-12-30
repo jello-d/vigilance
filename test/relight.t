@@ -1,0 +1,148 @@
+#!/bin/sh
+# test/relight.t - trust, but verify: a record is never stood on unchecked.
+#
+# THE INCIDENT (2026-12-29). A resume crossed `wake` while its power-on hook
+# could not reach the compositor and declined, so the record said `lock` over
+# a panel still powered off. Every restore request after that (the keypress
+# waker, swayidle's resume, the display-on key pressed eleven times) declined
+# against the record, and the standing recheck found the drift and only logged
+# it. This file drives that exact sequence against a stand-in panel and
+# asserts each layer that now answers it:
+#
+#   - the crossing says what its act tier did (`acted wake: ... n/a`)
+#   - a declined request VERIFIES the rung, and repairs a lit one in place
+#   - the display-on key at `open` repairs too (a shallower decline)
+#   - a repair straight after a crossing is UNSETTLED, not drift
+#   - a DARK rung's drift is reported and never "repaired" by darkening
+#   - the standing recheck repairs a lit rung through cmd_go (src=recheck)
+#
+# THE PANEL is a file: `on` or `off`. wake.d drives it on unless BROKEN
+# exists (then it declines, 78, the shape of dpms with no socket); sleep.d
+# drives it off. The verify hooks read it back.
+set -eu
+. "$(dirname "$0")/harness_lib"
+. "$(dirname "$0")/scenario_lib"
+scenario_init relight
+
+PANEL=$T/panel
+BROKEN=$T/broken
+LOG=$VIGILANCE_LOG
+echo on > "$PANEL"
+
+_mk() {   # <dir> <name> <body>
+  mkdir -p "$VIGILANCE_HOOK_ROOT/$1"
+  printf '#!/bin/sh\n%s\n' "$3" > "$VIGILANCE_HOOK_ROOT/$1/$2"
+  chmod +x "$VIGILANCE_HOOK_ROOT/$1/$2"
+}
+_mk wake.d 05-power "[ -e '$BROKEN' ] && exit 78
+echo on > '$PANEL'; echo wake >> '$T/wakes'"
+_mk sleep.d 05-power "echo off > '$PANEL'"
+_lit='[ "$(cat '"'$PANEL'"')" = on ] || { echo "panel is off" >&2; exit 1; }'
+_dark='[ "$(cat '"'$PANEL'"')" = off ] || { echo "panel is on" >&2; exit 1; }'
+_mk lock.verify.d 05-panel "$_lit"
+_mk unlock.verify.d 05-panel "$_lit"
+_mk sleep.verify.d 05-panel "$_dark"
+_mk alert.d 10-sink "printf '%s|%s\n' \"\$1\" \"\$2\" >> '$T/alerts'"
+: > "$T/alerts"; : > "$T/wakes"
+
+_said() { grep -qF -- "$1" "$LOG"; }
+_lines() { grep -cF -- "$1" "$LOG" 2>/dev/null || true; }
+
+# --- 1. the incident: a wake whose power-on declined ----------------------
+go lock; go sleep
+[ "$(cat "$PANEL")" = off ] || fail "fixture: sleep did not darken the panel"
+touch "$BROKEN"
+VIGILANCE_SOURCE=resume go lock atmost
+expect_depth lock
+[ "$(cat "$PANEL")" = off ] || fail "fixture: the broken wake lit the panel"
+_said "acted wake: 0 done, 1 n/a: 05-power" || fail "the wake crossing did
+not say its act tier did nothing: a clean-looking 'cross wake' over a dark
+panel is exactly how the incident read in the log
+$(tail -5 "$LOG")"
+
+# --- 2. a declined restore request verifies, and repairs in place ---------
+rm -f "$BROKEN"
+: > "$T/wakes"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=wake-arm go lock atmost
+expect_depth lock
+[ "$(cat "$PANEL")" = on ] || fail "a restore request at 'lock' over a dark
+panel declined without repairing it; this is the keypress the incident lost
+$(tail -6 "$LOG")"
+_said "DRIFT at 'lock' (declined request src=wake-arm)" || fail "the drift
+the decline found was not logged"
+_said "REPAIRED at 'lock' (declined request src=wake-arm): re-asserted 'wake'" \
+  || fail "the repair was not logged with what it re-asserted"
+grep -q '^drift-repaired|' "$T/alerts" || fail "a repaired drift raised no
+alert; a repair hides a bug somewhere, and a human must hear of it"
+[ "$(wc -l < "$T/wakes" | tr -d ' ')" = 1 ] || fail "the repair ran the wake
+act tier $(wc -l < "$T/wakes" | tr -d ' ') times, not once"
+! grep -q 'cross wake: lock' "$LOG" || fail "the repair MOVED the ladder"
+
+# ...and a decline over a healthy rung says it checked.
+VIGILANCE_SOURCE=wake-arm go lock atmost
+_said "VERIFIED at 'lock' (declined request src=wake-arm): verify lock: ok" \
+  || fail "a decline over a healthy rung left no verdict; 'nothing to do'
+must say what it checked, or it is the old blind trust"
+
+# --- 3. the display-on key at `open` (a shallower decline) ----------------
+VIGILANCE_SOURCE=locker-exit go open
+echo off > "$PANEL"
+: > "$T/alerts"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=manual go lock atmost
+expect_depth open
+[ "$(cat "$PANEL")" = on ] || fail "the display-on key at 'open' did not
+bring a dark panel back: the eleven presses of the incident"
+_said "REPAIRED at 'open' (declined request src=manual)" || fail "the repair
+at 'open' was not logged"
+
+# --- 4. straight after a crossing: UNSETTLED, still relit, no alert -------
+go lock
+echo off > "$PANEL"
+: > "$T/alerts"
+VIGILANCE_AUDIT_SETTLE=600 VIGILANCE_SOURCE=input go lock atmost
+_said "UNSETTLED at 'lock' (declined request src=input" || fail "a drift
+found seconds after a crossing was not named UNSETTLED"
+[ "$(cat "$PANEL")" = on ] || fail "an UNSETTLED decline did not relight;
+the repair is harmless, so withholding it only prolongs a dark screen"
+[ ! -s "$T/alerts" ] || fail "an UNSETTLED finding alerted: $(cat \
+"$T/alerts")"
+
+# --- 5. a DARK rung's drift is reported, never repaired --------------------
+go sleep
+echo on > "$PANEL"
+: > "$T/wakes"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=logind go lock atleast
+expect_depth sleep
+_said "DRIFT at 'sleep' (declined request src=logind)" || fail "a lit panel
+at 'sleep' found by a declined lid close was not logged as drift"
+_said "not repaired: 'sleep' is a dark rung" || fail "the dark-rung drift did
+not say why it was left alone"
+[ ! -s "$T/wakes" ] || fail "a dark rung's drift ran the wake act tier"
+[ "$(cat "$PANEL")" = on ] || fail "a dark rung's drift was 'repaired' by
+darkening; that is never done as a repair"
+
+# --- 6. the standing recheck repairs a lit rung, through cmd_go -----------
+VIGILANCE_SOURCE=input go lock atmost
+VIGILANCE_SOURCE=locker-exit go open
+"$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
+echo off > "$PANEL"
+: > "$T/alerts"
+"$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
+[ "$(cat "$PANEL")" = on ] || fail "the standing recheck found a dark panel
+at 'open' and did not repair it
+$(tail -8 "$LOG")"
+_said "REPAIRED at 'open' (declined request src=recheck)" || fail "the
+recheck's repair did not go through cmd_go as src=recheck"
+grep -q '^drift-repaired|' "$T/alerts" || fail "the recheck's repair raised
+no drift-repaired alert"
+! grep -q '^drift|' "$T/alerts" || fail "a REPAIRED drift was also alerted
+as unrepaired drift"
+
+# ...and the first verdict after a rung change is logged even when ok.
+VIGILANCE_SOURCE=manual go lock
+"$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
+_said "VERIFIED at 'lock' (first check since it was entered)" || fail "the
+recheck's first verdict on a new rung left no record; 'no failure logged'
+cannot then be told from 'never checked'"
+
+pass "n/a wake named, declines verify and relight, dark never repaired"

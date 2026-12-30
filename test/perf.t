@@ -128,8 +128,13 @@ do not nudge the number. n2=$_n2 n8=$_n8"
 # Everything that is not per-hook: reading the depth, the ladder flattening,
 # the lock, the log. Asserted as a ceiling on the small case, because the slope
 # above already covers the part that scales.
-[ "$_n2" -le 36 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
-$_n2 external commands, against 36 measured. The slope is unchanged, so this is
+#
+# RE-DERIVED 2026-12-30, 36 -> 42: every crossing now logs what its act tier
+# did (`  acted lock: 2 done`), one record per edge at _log's 3 commands, so
+# a pair pays 6. Deliberate: a crossing whose hooks all declined read as a
+# clean wake, and the record is what says otherwise.
+[ "$_n2" -le 42 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
+$_n2 external commands, against 42 measured. The slope is unchanged, so this is
 STARTUP work: something the runner does once per invocation got more expensive,
 and every crossing pays it. Re-derive deliberately rather than raising it."
 

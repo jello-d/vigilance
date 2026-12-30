@@ -30,6 +30,7 @@ s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$T/run/wl-test"
 cat > "$T/stub/swayidle" <<EOF
 #!/bin/sh
 for a; do printf '<%s>\n' "\$a"; done > "$T/argv"
+printf '%s\n' "\$WAYLAND_DISPLAY" > "$T/wl"
 n=0; while [ \$n -lt 20 ]; do sleep 1; n=\$((n + 1)); done
 EOF
 cat > "$T/stub/vigilant" <<EOF
@@ -52,15 +53,35 @@ _reap() { _p=$(_pid); _alive "$_p" && kill -KILL "$_p" 2>/dev/null; :; }
 # --- no compositor: n/a at a dark edge, act and verify -----------------------
 for _k in act verify; do
   _rc=0
+  # The runtime dir is PINNED: unpinned, discovery read the developer's own
+  # and armed a waker on the live session (the seam trap).
   env VIGILANCE_EDGE=sleep VIGILANCE_KIND=$_k VIGILANCE_STATE_DIR="$SD" \
-    PATH="$T/stub:$PATH" WAYLAND_DISPLAY= "$WA" sleep 2>>"$T/stderr" \
-    || _rc=$?
+    XDG_RUNTIME_DIR="$T/run" PATH="$T/stub:$PATH" WAYLAND_DISPLAY= \
+    "$WA" sleep 2>>"$T/stderr" || _rc=$?
   [ "$_rc" = 78 ] || fail "with no WAYLAND_DISPLAY a dark $_k exited $_rc,
 not 78: nothing wlroots-shaped darkened the screen, so there is nothing to arm"
 done
 _rc=0; _run sleep act WAYLAND_DISPLAY=gone || _rc=$?
 [ "$_rc" = 78 ] || fail "a WAYLAND_DISPLAY naming no socket exited $_rc, not 78"
 [ ! -e "$SD/.pid" ] || fail "an n/a decline still spawned a waker"
+
+# --- a caller WITHOUT WAYLAND_DISPLAY still arms: the socket is found -------
+# The resume unit has none; a waker it could not arm is a dark screen with
+# no keypress way back. Discovery is hook_lib's, one `wayland-*` socket.
+mkdir -p "$T/disc"
+python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$T/disc/wayland-5"
+_rc=0
+env VIGILANCE_EDGE=sleep VIGILANCE_KIND=act VIGILANCE_STATE_DIR="$SD" \
+  XDG_RUNTIME_DIR="$T/disc" PATH="$T/stub:$PATH" WAYLAND_DISPLAY= \
+  "$WA" sleep 2>>"$T/stderr" || _rc=$?
+[ "$_rc" = 0 ] || fail "with no WAYLAND_DISPLAY but one compositor socket,
+the dark act exited $_rc instead of arming"
+_n=0
+while [ ! -s "$T/wl" ] && [ "$_n" -lt 30 ]; do sleep 0.1; _n=$((_n + 1)); done
+[ "$(cat "$T/wl" 2>/dev/null)" = wayland-5 ] || fail "the waker was not
+handed the discovered socket (got '$(cat "$T/wl" 2>/dev/null)')"
+_reap; rm -f "$SD/.pid" "$SD/.idle-seen" "$T/wl" "$T/argv"
 
 # --- a dark act arms one waker, under its own name ---------------------------
 _run sleep || fail "wake-arm failed to arm at the dark 'sleep' edge"

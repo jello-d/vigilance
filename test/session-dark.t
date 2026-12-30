@@ -135,6 +135,34 @@ sleep 0.3
 "$VIGILANT" verify wake >"$T/vout" 2>&1 || { cat "$T/vout" >&2
   fail "verify wake failed after the ascent"; }
 
+# --- THE 2026-12-29 RESUME: a wake with no WAYLAND_DISPLAY -----------------
+# vigilance-resume is a system unit run as the user, with XDG_RUNTIME_DIR and
+# no WAYLAND_DISPLAY. dpms then could not reach the compositor, called that
+# "nothing to bring back", and `lock` was recorded over a powered-off panel.
+# The hooks now find the socket themselves; this is the unit's environment.
+VIGILANCE_SOURCE=manual "$VIGILANT" go sleep >>"$T/out" 2>>"$T/stderr" \
+  || fail "the second go sleep failed"
+[ "$(_power)" = off ] || fail "fixture: the second sleep did not power off"
+_rc=0
+env -u WAYLAND_DISPLAY VIGILANCE_SOURCE=resume "$VIGILANT" go lock atmost \
+  >>"$T/out" 2>>"$T/stderr" || _rc=$?
+[ "$_rc" = 0 ] || { tail -5 "$T/stderr" >&2; fail "the resume-shaped wake
+exited $_rc"; }
+[ "$(_power)" = on ] || { logsince >&2; fail "A WAKE WITHOUT WAYLAND_DISPLAY
+LEFT THE OUTPUT OFF: the resume unit's environment, the incident itself"; }
+
+# --- AND A DARK PANEL UNDER A LIT RECORD IS REPAIRED BY A DECLINE ----------
+# Something outside vigilance switches the output off at `lock`; the next
+# restore request declines (already at lock), verifies, finds it, relights.
+swaymsg "output * power off" >/dev/null 2>&1 || true
+[ "$(_power)" = off ] || fail "fixture: swaymsg could not power the output off"
+VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=manual "$VIGILANT" go lock atmost \
+  >>"$T/out" 2>>"$T/stderr" || fail "the repairing decline exited non-zero"
+[ "$(_power)" = on ] || { logsince >&2; fail "a restore request at 'lock'
+over a powered-off output declined without relighting it"; }
+said "REPAIRED at 'lock' (declined request src=manual)" || { logsince >&2
+  fail "the relight was not logged as REPAIRED"; }
+
 # --- 4. A REAL KEYPRESS, through a compositor that reads input -------------
 _px=$T/xrd
 mkdir -p "$_px"; chmod 700 "$_px"

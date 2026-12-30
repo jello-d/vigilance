@@ -53,18 +53,27 @@ if ! command -v wlopm >/dev/null 2>&1; then
   exit 78
 fi
 
-# NO REACHABLE COMPOSITOR IS n/a, NOT FAILURE. These hooks also run in machine
-# scope, where the greeter's session may not be ours to talk to, and a hook
-# that failed there would raise an alert on every greeter edge. Same
-# discipline as ddc-monitor: a device that will not answer is absent, not
-# drift. A plain `wlopm` lists outputs: the cheapest "can we talk at all".
-# 78 at a DARK edge, where declining means nothing here darkened the screen
-# and the tier must not count it as confirmed; 0 at a lit one, as before,
-# where an unreachable compositor has nothing switched off to bring back.
-_na=0
-[ "$_want" = off ] && _na=78
-_state=$(wlopm 2>/dev/null) || exit "$_na"
-[ -n "$_state" ] || exit "$_na"
+# NO COMPOSITOR SOCKET IS n/a, in both directions. These hooks also run in
+# machine scope, where the greeter's session may not be ours to talk to;
+# 78 says "nothing here to drive", which is not "I drove it". The socket is
+# FOUND (hook_wayland), not assumed from the caller's environment.
+#
+# A SOCKET THAT WILL NOT ANSWER IS A FAILURE, in both directions. At a lit
+# edge this was 0 ("an unreachable compositor has nothing switched off to
+# bring back"), which is false: this hook is what switched it off. That 0 is
+# how a resume recorded `lock` over a powered-off panel (2026-12-29). A plain
+# `wlopm` lists outputs: the cheapest "can we talk at all".
+if ! hook_wayland; then
+  echo "dpms: no Wayland compositor socket for this user; nothing to drive" >&2
+  exit 78
+fi
+if ! _state=$(wlopm 2>/dev/null); then
+  echo "dpms: compositor socket $WAYLAND_DISPLAY is there but wlopm cannot" \
+    "list its outputs, so nothing was powered $_want" >&2
+  exit 1
+fi
+# A compositor that answers with no outputs has nothing to drive: n/a.
+[ -n "$_state" ] || exit 78
 
 # VERIFY reads the listing back instead of writing. Output lines are
 # "<name> on" / "<name> off", so any output not in the wanted state is the
