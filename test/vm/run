@@ -464,7 +464,11 @@ runcmd:
       _vrun=/run/user/$_vuid
       install -d -o vig -g vig -m 700 "$_vrun"
       install -d -o vig -g vig /home/vig/.config
-      printf '[core]\nplugins = \n' > /home/vig/.config/wayfire.ini
+      # session-lock, as dragonfly loads it: without it wayfire offers no
+      # ext-session-lock and swaylock refuses at once, so no lock question
+      # can be asked of the wayfire session (session-lock-dark.t).
+      printf '[core]\nplugins = session-lock\n' \
+        > /home/vig/.config/wayfire.ini
       chown vig:vig /home/vig/.config/wayfire.ini
       # `-H env`, not a bare `sudo -u`. Without -H the CALLER's HOME survives,
       # so a user-mode install run as vig tried to write into /root and died

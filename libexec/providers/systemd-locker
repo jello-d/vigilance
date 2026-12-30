@@ -95,8 +95,8 @@ _unit_state() {   # -> systemd ActiveState
   if [ -n "${VIGILANCE_LOCK_ACTIVE_FILE:-}" ]; then
     _us=$(cat "$VIGILANCE_LOCK_ACTIVE_FILE" 2>/dev/null || true)
   else
-    _us=$(systemctl --user show "$UNIT" -p ActiveState --value 2>/dev/null \
-          || true)
+    _us=$(timeout -k 1 3 systemctl --user show "$UNIT" -p ActiveState \
+          --value 2>/dev/null || true)
   fi
   printf '%s\n' "${_us:-inactive}"
 }
@@ -110,7 +110,7 @@ SETTLE=${VIGILANCE_LOCK_SETTLE:-5}
 # and the window between it and the systemd-run below is real; see the race
 # note down there.
 case "$(_unit_state)" in active|activating|reloading) exit 0 ;; esac
-systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
+timeout -k 1 3 systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
 
 # The argv comes from a separate helper so THIS file knows nothing about panel
 # counts, wallpapers or indicator sizing. That knowledge is HWDP's and leaves
@@ -122,9 +122,24 @@ systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true
 # was configured produced `i3lock -C .../swaylock.conf`. Backward compatible,
 # since a helper that ignores the argument behaves as before, which is every
 # helper that exists today.
+#
+# BOUNDED, because it is COSMETIC and the lock is not. On 2026-12-29 a lock
+# timed out in this provider before `systemd-run` was ever reached, so no
+# locker started; the helper (hwdp, wallpaper-slicing) and the two
+# systemctl queries above are all that runs first, each now bounded. Being
+# locked beats the wallpaper: a slow helper means a plain lock, said aloud.
 _args=
 if command -v vigilance-lock-argv >/dev/null 2>&1; then
-  _args=$(vigilance-lock-argv "$LOCKER" 2>/dev/null || true)
+  _arc=0
+  _args=$(timeout -k 1 4 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
+  case "$_arc" in
+    0) ;;
+    124|137)
+      _args=
+      echo "swaylock provider: vigilance-lock-argv took over 4s; locking" \
+        "with a plain screen rather than waiting" >&2 ;;
+    *) ;;   # a helper that fails yields what it printed, as before
+  esac
 fi
 
 # LOSING THE RACE IS NOT FAILING. Two requests can arrive together (a double

@@ -147,5 +147,42 @@ VIGILANCE_HOOK_TIMEOUT=10 "$VIGILANT" go lock >/dev/null 2>>"$T/stderr" \
   || fail "a hook taking 1s was killed under a 10s bound; a slow but healthy
 hook must not be turned into a routine failure"
 [ -e "$T/provider-ran" ] || fail "the provider did not run on the healthy path"
+rm -f "$VIGILANCE_HOOK_ROOT/lock.d/20-slow"
+
+# --- A FAILING ACT HOOK'S LAST WORDS REACH THE LOG ---------------------------
+# From a keybind stderr goes nowhere, so the 2026-12-29 lock provider timed
+# out and what it was doing was lost. The record quotes the hook now, and its
+# stderr still reaches the caller.
+printf '#!/bin/sh
+echo "phase one" >&2
+echo "phase two: no bus" >&2
+exit 3
+' \
+  > "$VIGILANCE_HOOK_ROOT/lock.d/20-talks"
+chmod +x "$VIGILANCE_HOOK_ROOT/lock.d/20-talks"
+go open
+: > "$T/stderr"
+"$VIGILANT" go lock >/dev/null 2>>"$T/stderr" || true
+grep -qF "HOOK FAILED (rc=3): lock 20-talks (it said: phase one phase two: no"\
+" bus)" "$VIGILANCE_LOG" || fail "a failing act hook's stderr is not quoted in
+its failure record: $(grep 'HOOK FAILED' "$VIGILANCE_LOG" | tail -1)"
+grep -q "^phase two: no bus" "$T/stderr" || fail "capturing the hook's stderr
+swallowed it: the caller no longer sees what the hook said"
+rm -f "$VIGILANCE_HOOK_ROOT/lock.d/20-talks"
+
+# ...and a TIMED-OUT one, which is the case that lost the evidence.
+printf '#!/bin/sh
+echo "waiting on the helper" >&2
+exec sleep 30
+' \
+  > "$VIGILANCE_HOOK_ROOT/lock.d/20-stalls"
+chmod +x "$VIGILANCE_HOOK_ROOT/lock.d/20-stalls"
+go open
+VIGILANCE_HOOK_TIMEOUT=2 "$VIGILANT" go lock >/dev/null 2>>"$T/stderr" || true
+grep -qF "lock 20-stalls: it held up every later hook on this edge (it said:"\
+" waiting on the helper)" "$VIGILANCE_LOG" || fail "a timed-out act hook's
+last words are not in its record: $(grep 'TIMED OUT' "$VIGILANCE_LOG" \
+| tail -1)"
+rm -f "$VIGILANCE_HOOK_ROOT/lock.d/20-stalls"
 
 pass

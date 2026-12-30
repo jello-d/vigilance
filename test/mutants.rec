@@ -1739,3 +1739,21 @@ f indicator/setup.sh
 t setup
 - BIN_DIR=${VI_BIN:-${XDG_BIN_HOME:-$_pfx/bin}}
 + BIN_DIR=${VI_BIN:-$HOME/.local/bin}
+
+= runner-drops-a-failing-hooks-words
+f bin/vigilant
+t hook-failure
+-       if [ -n "$_hse" ] && [ -s "$_hse" ]; then
++       if false; then
+
+= runner-swallows-act-hook-stderr
+f bin/vigilant
+t hook-failure
+-       [ ! -s "$_hse" ] || cat "$_hse" >&2
++       :
+
+= locker-waits-on-its-cosmetic-helper
+f libexec/providers/systemd-locker
+t lock-race
+-   _args=$(timeout -k 1 4 vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?
++   _args=$(vigilance-lock-argv "$LOCKER" 2>/dev/null) || _arc=$?

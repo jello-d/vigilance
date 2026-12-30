@@ -1455,13 +1455,34 @@ _run_hooks() {   # edge from [suffix]
     # the monitor when act, and reads back VCP D6 when verify, sharing its bus
     # discovery instead of duplicating it in a second file. Without this a hook
     # cannot tell "do it" from "check it": the edge is `sleep` either way.
-    VIGILANCE_EDGE="$_edge" VIGILANCE_FROM="$_from" \
-      VIGILANCE_SOURCE="${VIGILANCE_SOURCE:-}" \
-      VIGILANCE_KIND="$_kind" \
-      VIGILANCE_INTENT="$_intent" \
-      PATH="$HOOK_PATH" \
-      VIGILANCE_STATE_DIR="$_sd" \
-      $HOOK_TMO "$_h" "$_edge" "$_from" || _hrc=$?
+    #
+    # AN ACT HOOK'S STDERR IS KEPT, then passed on. From a keybind stderr goes
+    # nowhere, so on 2026-12-29 a lock provider timed out and what it was
+    # doing was lost; the failure record below now quotes it. Act tier only:
+    # it runs under the crossing lock, so one `.stderr` per hook is written by
+    # one run at a time (verify tiers run concurrently; a lock wait that gives
+    # up and crosses anyway can garble the quote, never the hook). `cat` only
+    # when there is something to pass on, so a quiet hook costs no fork.
+    _hse=
+    if [ -z "$_sfx" ]; then
+      _hse=$_sd/.stderr
+      VIGILANCE_EDGE="$_edge" VIGILANCE_FROM="$_from" \
+        VIGILANCE_SOURCE="${VIGILANCE_SOURCE:-}" \
+        VIGILANCE_KIND="$_kind" \
+        VIGILANCE_INTENT="$_intent" \
+        PATH="$HOOK_PATH" \
+        VIGILANCE_STATE_DIR="$_sd" \
+        $HOOK_TMO "$_h" "$_edge" "$_from" 2>"$_hse" || _hrc=$?
+      [ ! -s "$_hse" ] || cat "$_hse" >&2
+    else
+      VIGILANCE_EDGE="$_edge" VIGILANCE_FROM="$_from" \
+        VIGILANCE_SOURCE="${VIGILANCE_SOURCE:-}" \
+        VIGILANCE_KIND="$_kind" \
+        VIGILANCE_INTENT="$_intent" \
+        PATH="$HOOK_PATH" \
+        VIGILANCE_STATE_DIR="$_sd" \
+        $HOOK_TMO "$_h" "$_edge" "$_from" || _hrc=$?
+    fi
     if [ "$_hrc" = "$HOOK_NA" ]; then
       # NOT APPLICABLE. Not a failure: there is genuinely nothing here for
       # this hook to do, but emphatically not a success either, and the
@@ -1485,11 +1506,17 @@ _run_hooks() {   # edge from [suffix]
       # that ignored the TERM. Named apart from an ordinary failure because the
       # remedy differs: a hook that HUNG also held up every later hook on the
       # edge, and that consequence is what the reader needs told.
+      _hsaid=
+      if [ -n "$_hse" ] && [ -s "$_hse" ]; then
+        _hsaid=" (it said: $(tail -n 2 "$_hse" | tr '\n' ' ' \
+          | sed 's/  */ /g; s/ $//'))"
+      fi
       case "$_hrc" in
         124|137)
           log "HOOK TIMED OUT after ${HOOK_TIMEOUT}s (rc=$_hrc):"\
-" $_edge$_sfx $(basename "$_h"): it held up every later hook on this edge" ;;
-        *) log "HOOK FAILED (rc=$_hrc): $_edge$_sfx $(basename "$_h")" ;;
+" $_edge$_sfx $(basename "$_h"): it held up every later hook on this"\
+" edge$_hsaid" ;;
+        *) log "HOOK FAILED (rc=$_hrc): $_edge$_sfx $(basename "$_h")$_hsaid" ;;
       esac
       _fails=$((_fails + 1))
       # An ACTUATOR or VERIFY failure means the machine may not be in the

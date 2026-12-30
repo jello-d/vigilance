@@ -212,4 +212,28 @@ case "$_a" in
 $_a" ;;
 esac
 
+# --- A SLOW ARGV HELPER CANNOT BLOCK THE LOCK --------------------------------
+# 2026-12-29: a lock timed out in this provider before systemd-run, so no
+# locker started. The helper is cosmetic; past its bound the lock goes ahead
+# plain, and says so. 30s stands in for a hang: far past the 10s hook bound.
+cat > "$T/bin/vigilance-lock-argv" <<EOF
+#!/bin/sh
+exec sleep 30
+EOF
+chmod +x "$T/bin/vigilance-lock-argv"
+echo inactive > "$ACTIVE"
+rm -f "$T/argv"
+: > "$T/err"
+_t0=$(date +%s)
+_hook
+_dt=$(( $(date +%s) - _t0 ))
+[ "$RC" = 0 ] || fail "a slow argv helper made the lock fail (rc=$RC)"
+[ "$_dt" -le 7 ] || fail "a slow argv helper held the lock for ${_dt}s; past
+the 10s hook bound that is a lock that never starts"
+[ -s "$T/argv" ] || fail "with a slow argv helper no locker was started"
+case "$(cat "$T/argv")" in *"-C /shapes"*) fail "the slow helper's argv was
+used after its bound" ;; esac
+grep -q "took over 4s; locking with a plain screen" "$T/err" || fail "the
+provider fell back to a plain lock without saying so"
+
 pass
