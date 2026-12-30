@@ -1,0 +1,53 @@
+#!/bin/sh
+# test/jail.t - the stub tier cannot reach the host session.
+#
+# test/jail is the boundary that keeps a wrong test (or a mutant, which is
+# wrong on purpose) off the developer's live box. Each wall it claims is
+# checked from INSIDE, so weakening the jail fails here rather than on the
+# next night a test locks, unlocks or blanks the real screen.
+set -eu
+. "$(dirname "$0")/harness_lib"
+harness_init jail
+
+case "${VIGILANCE_TEST_JAILED:-}" in
+  1) ;;
+  vm) echo "skip jail (needs the desk; the guest is the sandbox)"; exit 0 ;;
+  *) echo "skip jail (needs the jail; running unjailed:" \
+       "${VIGILANCE_TEST_JAILED:-unset})"; exit 0 ;;
+esac
+
+# pid namespace: the host's processes (a live swaylock among them) are gone.
+_n=0
+for _p in /proc/[0-9]*; do _n=$((_n + 1)); done
+[ "$_n" -lt 50 ] || fail "$_n processes visible: the jail shares the host's
+pid namespace, so a test can find, watch and signal the live locker"
+[ "$(cat /proc/1/comm)" = bwrap ] || fail "pid 1 is $(cat /proc/1/comm), not
+the jail's own"
+
+# no session sockets, no bus.
+[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}${DBUS_SESSION_BUS_ADDRESS:-}" ] \
+  || fail "a session address reached the jail"
+for _s in /run/user/*/wayland-* /run/user/*/bus /tmp/.X11-unix/*; do
+  [ ! -e "$_s" ] || fail "a host session socket is visible: $_s"
+done
+
+# the host's home and its live log are masked.
+[ ! -e "$HOME/.local/state/vigilance.log" ] || fail "the live log is visible
+at $HOME/.local/state/vigilance.log"
+[ ! -e "$HOME/bin" ] && [ ! -e "$HOME/.config" ] || fail "the host's home is
+visible inside the jail"
+
+# the rest of the filesystem is read-only, and devices are not there.
+! ( : > /usr/.vigilance-jail-probe ) 2>/dev/null || fail "/usr is writable"
+for _d in /dev/input /dev/uinput /dev/i2c-0 /dev/dri; do
+  [ ! -e "$_d" ] || fail "a host device node is visible: $_d"
+done
+for _b in /sys/class/backlight/*/brightness; do
+  [ -e "$_b" ] || continue
+  ! ( echo 1 > "$_b" ) 2>/dev/null || fail "a backlight is writable: $_b"
+done
+
+# and the scratch dirs a test does write are private and writable.
+: > "$T/probe" || fail "the test's own scratch dir is not writable"
+
+pass "$_n processes, no sockets, home masked, / read-only, no devices"

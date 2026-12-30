@@ -213,11 +213,14 @@ whoever reads the source and nobody else."
 # ZERO TODAY, measured before writing this, so it is a ratchet rather than a
 # sweep. The precedent is directly below: THEORY.md naming a test that no
 # longer exists is the same shape, a dead reference that reads as substance.
+# test/jail is the ONE harness file in the corpus: the README documents its
+# knob (VIGILANCE_TEST_HOST) because a developer types it.
 _orphan=
 for _k in $(grep -ohE 'VIGILANCE_[A-Z0-9_]+' "$M" "$HERE/README.md" \
             2>/dev/null | sort -u); do
   grep -rqE "\b$_k\b" "$HERE"/bin "$HERE"/lib "$HERE"/libexec \
-    "$HERE"/setup.sh "$HERE"/systemd 2>/dev/null || _orphan="$_orphan $_k"
+    "$HERE"/setup.sh "$HERE"/systemd "$HERE"/test/jail 2>/dev/null \
+    || _orphan="$_orphan $_k"
 done
 [ -z "$_orphan" ] || fail "knob(s) DOCUMENTED but absent from the code:$_orphan
 

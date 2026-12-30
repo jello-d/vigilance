@@ -121,10 +121,22 @@ done
 # without these the check reads the HOST's units and renders a verdict about the
 # developer's box. Caught the moment the ExecStart assertion was added: a
 # scratch install reported the host's real broken logind unit.
+# AND THE GROUP DATABASE IS PINNED: membership of `vigilant` is the HOST's
+# fact (and in test/jail's user namespace no supplementary group survives at
+# all), so the sandbox has no such group and the check must WARN, not FAIL.
+mkdir -p "$T/nogroup"
+printf '#!/bin/sh
+[ "$1 $2" = "group vigilant" ] && exit 2
+exec %s "$@"
+' \
+  "$(command -v getent)" > "$T/nogroup/getent"
+chmod +x "$T/nogroup/getent"
 _crc=0
-PATH="$BIN:$PATH" VIGILANCE_CHECK_PATH="$BIN" \
+PATH="$T/nogroup:$BIN:$PATH" VIGILANCE_CHECK_PATH="$BIN" \
   VIGILANCE_SYS_USER_UNITS="$T/sysuser" VIGILANCE_SYS_UNITS="$T/sys" \
   run check >"$T/check.out" 2>&1 || _crc=$?
+grep -q "no 'vigilant' group" "$T/check.out" || { cat "$T/check.out" >&2
+  fail "fixture: the pinned group database did not reach the check"; }
 # NO TRAY WAS INSTALLED HERE, so the check must say nothing about one. It
 # used to judge the DEVELOPER'S tray: indicator/setup.sh read ~/.local/bin
 # whatever XDG_BIN_HOME said, found the real link and checked a sandbox venv

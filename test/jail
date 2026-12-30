@@ -1,0 +1,76 @@
+#!/bin/sh
+# test/jail - run a command where it cannot touch the host session.
+#
+#   test/jail <command> [args...]
+#
+# THE STUB TIER RUNS ON THE DEVELOPER'S DESK, and its subject is the program
+# that locks, blanks and wakes that very desk. Sandboxing state by convention
+# (each test exporting VIGILANCE_RUN_DIR before its first case) failed twice
+# in one night (2026-12-30): a mutant's watcher found the LIVE swaylock by
+# name and crossed the real box to `open` over a locked screen. So the
+# boundary is the kernel's, not each test's diligence:
+#
+#   pid namespace    no host process is visible, so none can be found by
+#                    name, adopted, watched or signalled
+#   no network       no D-Bus (abstract or not), no notifications, no systemd
+#   /run tmpfs       no Wayland, X or bus socket, no live runtime dir
+#   $HOME tmpfs      no ~/.local/state log, no ~/bin helpers, no config
+#   / read-only      a write that escapes the scratch dirs fails, loudly
+#   /dev minimal     no input, i2c, uinput or backlight device nodes
+#
+# The repo is bound back in read-only, so a test reads its own tree; /tmp and
+# /var/tmp are private and writable.
+#
+# THE ONE WAY OUT is VIGILANCE_TEST_HOST=<reason>, for tracing a live bug on
+# the host, and it says so on every run. There is no silent fallback: with
+# no bwrap, or a bwrap the kernel refuses, this FAILS rather than run loose.
+# The VM tier needs none of this; the guest is the sandbox.
+set -eu
+[ "$#" -gt 0 ] || { echo "usage: test/jail <command> [args...]" >&2; exit 2; }
+# VIGILANCE_TEST_JAILED records that the decision is MADE (1 jailed, host,
+# vm), so the entry points (test/run, test/mutate, harness_init) can each
+# call this without nesting or looping.
+if [ -n "${VIGILANCE_TEST_JAILED:-}" ]; then exec "$@"; fi
+if [ "${VIGILANCE_TEST_SUBSTRATE:-}" = vm ]; then
+  VIGILANCE_TEST_JAILED=vm; export VIGILANCE_TEST_JAILED; exec "$@"
+fi
+if [ -n "${VIGILANCE_TEST_HOST:-}" ]; then
+  echo "jail: VIGILANCE_TEST_HOST ($VIGILANCE_TEST_HOST): running ON THE" \
+    "HOST, unsandboxed; this run can disturb the live session" >&2
+  VIGILANCE_TEST_JAILED=host; export VIGILANCE_TEST_JAILED; exec "$@"
+fi
+_no() {
+  echo "jail: $1; refusing to run tests on the host. Install bubblewrap, or" \
+    "set VIGILANCE_TEST_HOST=<reason> to trace a live bug here" >&2
+  exit 1
+}
+command -v bwrap >/dev/null 2>&1 || _no "bwrap not found"
+_repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+_uid=$(id -u)
+# The caller's directory if it is inside the repo (a relative path stays
+# right), else the repo: everything else under $HOME is masked.
+_cwd=$(pwd -P)
+case "$_cwd" in "$_repo"|"$_repo"/*) ;; *) _cwd=$_repo ;; esac
+# The installed package and its machine hooks are host facts a test must not
+# read by accident; masked where they exist. Paths without spaces, so a word
+# list is safe.
+_masks=
+for _m in /opt/vigilance /etc/vigilance; do
+  [ ! -d "$_m" ] || _masks="$_masks --tmpfs $_m"
+done
+_bw() {
+  # shellcheck disable=SC2086
+  bwrap --unshare-all --die-with-parent --new-session \
+    --ro-bind / / --dev /dev --proc /proc \
+    --tmpfs /tmp --tmpfs /var/tmp --tmpfs /run --dir "/run/user/$_uid" \
+    --tmpfs "$HOME" --ro-bind "$_repo" "$_repo" $_masks \
+    --setenv VIGILANCE_TEST_JAILED 1 \
+    --setenv XDG_RUNTIME_DIR "/run/user/$_uid" \
+    --unsetenv WAYLAND_DISPLAY --unsetenv DISPLAY \
+    --unsetenv DBUS_SESSION_BUS_ADDRESS --unsetenv SWAYSOCK \
+    --unsetenv WAYFIRE_SOCKET --unsetenv XDG_STATE_HOME \
+    --unsetenv XDG_CONFIG_HOME --unsetenv TMPDIR \
+    --chdir "$_cwd" "$@"
+}
+( _bw true ) 2>/dev/null || _no "bwrap could not build the sandbox"
+_bw "$@"

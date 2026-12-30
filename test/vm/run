@@ -1168,6 +1168,8 @@ runcmd:
 
       echo "=== scenarios (VM substrate) ==="
       SCENARIO_CAPS="@CAPS@ ${SCENARIO_CAPS_EXTRA:-}"; export SCENARIO_CAPS
+      # The guest IS the sandbox: test/jail passes straight through here.
+      VIGILANCE_TEST_SUBSTRATE=vm; export VIGILANCE_TEST_SUBSTRATE
       SCENARIO_SUSPEND_CMD="rtcwake -m mem -s 5"; export SCENARIO_SUSPEND_CMD
       # BOUNDED, so a hung scenario still reports what it managed. Everything in
       # this block goes to a FILE that is dumped to the serial at the very end,

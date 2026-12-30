@@ -766,6 +766,15 @@ mistaken for full coverage.
 This is not theoretical. Every bug in this suite's history was a wiring error,
 not a logic error, and each one survived a green stub run.
 
+**The stub substrate never touches the desk it runs on.** `test/run`,
+`test/mutate` and every test run alone enter `test/jail` (bubblewrap): its
+own pid namespace, no network or bus, an empty `/run` and `$HOME`, a
+read-only root and no device nodes, so a wrong test (or a mutant, wrong on
+purpose) cannot find, unlock or blank the live session. `test/jail.t`
+checks each wall from inside. With no bwrap the suite refuses to run;
+`VIGILANCE_TEST_HOST=<reason>` runs it unjailed, for tracing a live bug, and
+says so. The VM substrate needs none of this: the guest is the sandbox.
+
 ### The third tier: do the guards actually bite?
 
     sh test/mutate           break each guard on purpose (~70s)

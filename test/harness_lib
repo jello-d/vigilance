@@ -8,6 +8,12 @@
 harness_init() {   # <name>
   TEST_NAME=$1
   HERE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+  # INTO THE JAIL FIRST (test/jail), before anything is created, so a test run
+  # directly (`sh test/x.t`) is contained exactly as test/run's are. The test
+  # restarts from its top inside; a no-op once the decision is made.
+  if [ -z "${VIGILANCE_TEST_JAILED:-}" ]; then
+    exec "$HERE/test/jail" sh "$HERE/test/$(basename -- "$0")"
+  fi
   # CHECKED, THEN BAKED IN. `rm -rf` never runs with a variable expansion
   # (_common.md, HARD rule), and a destructive `trap` is the sharpest case
   # because it defers the expansion to FIRE TIME, on an error path, when
