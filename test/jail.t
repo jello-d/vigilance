@@ -11,9 +11,10 @@ harness_init jail
 
 case "${VIGILANCE_TEST_JAILED:-}" in
   1) ;;
-  vm) echo "skip jail (needs the desk; the guest is the sandbox)"; exit 0 ;;
-  *) echo "skip jail (needs the jail; running unjailed:" \
-       "${VIGILANCE_TEST_JAILED:-unset})"; exit 0 ;;
+  # The runner reads "(needs X)" as a capability name: keep X one word.
+  vm) echo "skip jail (needs desk)"; exit 0 ;;   # the guest is the sandbox
+  *) echo "jail.t: running unjailed (${VIGILANCE_TEST_JAILED:-unset})" >&2
+     echo "skip jail (needs jail)"; exit 0 ;;
 esac
 
 # pid namespace: the host's processes (a live swaylock among them) are gone.
