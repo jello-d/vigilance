@@ -398,10 +398,11 @@ the standing recheck (`REPAIRED`, plus a `drift-repaired` alert). So the
 display-on key relights a dark panel at `open` too. A lit screen at a dark
 rung is re-darkened only when the idle clock shows nobody has touched the
 machine since it went dark; otherwise it is reported and left alone, so a
-stale record never blanks a user. Every crossing logs what its act tier did,
-so a wake whose power-on declined says so on the next line. Hooks find the
-compositor's socket themselves (`hook_wayland`): the resume unit has no
-`WAYLAND_DISPLAY`, and that is how a resume once recorded `lock` over a
+stale record never blanks a user. A record of `open` over our own locker,
+still running, is re-recorded as `lock`. Every crossing logs what its act
+tier did, so a wake whose power-on declined says so on the next line. Hooks
+find the compositor's socket themselves (`hook_wayland`): the resume unit has
+no `WAYLAND_DISPLAY`, and that is how a resume once recorded `lock` over a
 powered-off panel.
 
 The fallbacks, in order: DDC standby (`ddc-monitor`) where a monitor offers

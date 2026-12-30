@@ -146,7 +146,8 @@ wishes are visible.
         re-darkened only when nothing has touched the machine since entry
         relight.t (the 2026-12-29 resume, the display key at `open`,
         UNSETTLED, the dark repair's three idle answers, both recheck
-        repairs through cmd_go), cross-lock.t section 6 (the funnel)
+        repairs through cmd_go, `open` over a running locker re-recorded
+        `lock`), cross-lock.t section 6 (the funnel)
     38  a caller's environment is a claim: a compositor socket is found, and
         one that will not answer is a failure, not "nothing to do"
         dpms.t (discovery, two sockets, an unanswering one), wake-arm.t
@@ -203,6 +204,13 @@ machine (a stale `sleep` over someone typing) shows input since entry, and
 is reported instead; no idle clock at all is no evidence. The repair runs
 the descent edge's own act tier, wake-arm among it, so invariant 1 holds for
 it exactly as far as it holds for a crossing.
+
+And a record SHALLOWER than `lock` over our own locker still running is the
+record's error: the screen is locked, nothing at `open` is due to lock or
+darken it, and so it stayed lit for half an hour (2026-12-30). It is
+re-recorded as `lock` by an ordinary crossing (the provider finds the
+locker up and starts nothing), only in that security direction, only past
+the settle window, and only where a lock provider is wired.
 
 THE THREE ARE TWO QUESTIONS, not three. Invariant 31 and invariant 36 are the
 SAME finding reached by different evidence, which is why they share their

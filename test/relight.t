@@ -16,6 +16,7 @@
 #   - a DARK rung's drift is re-darkened only when nobody touched it since
 #   - the standing recheck repairs a lit rung through cmd_go (src=recheck)
 #   - a repair that does not take notifies no hook failure of its own
+#   - a record of `open` over our running locker is re-recorded as `lock`
 #
 # THE PANEL is a file: `on` or `off`. wake.d drives it on unless BROKEN
 # exists (then it declines, 78, the shape of dpms with no socket); sleep.d
@@ -213,5 +214,59 @@ $(tail -6 "$LOG")"
 notified its verify's hook failures, ahead of the recheck's verdict:
 $(cat "$T/alerts")"
 rm -f "$BROKEN"
+
+# --- 7. a record of `open` over a locker still up: re-recorded as `lock` --
+# 2026-12-30: a stray locker-exit crossed to `open` while swaylock held the
+# session, and the recheck logged DRIFT for half an hour over a lit screen.
+echo on > "$PANEL"
+: > "$T/locks"
+_mk unlock.verify.d 06-locker "[ ! -e '$T/locker' ] || { echo 'a locker is \
+still running' >&2; exit 1; }"
+VIGILANCE_SOURCE=locker-exit go open
+expect_depth open
+touch "$T/locker"
+# 7-. with no lock provider wired (a greeter), a locker is not ours: `open`
+# stands.
+VIGILANCE_LOCKER_UP=1 VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=recheck \
+  go open atmost
+expect_depth open
+_mk lock.d 10-locker "echo lock >> '$T/locks'"
+: > "$T/locks"
+# 7a. inside the settle window a real unlock's locker may still be going:
+# not re-recorded.
+VIGILANCE_LOCKER_UP=1 VIGILANCE_SOURCE=manual go open atmost
+expect_depth open
+[ ! -s "$T/locks" ] || fail "a locker seen just after an unlock was taken
+for a lock: a real unlock's locker takes a moment to exit"
+# 7b. settled, and our locker is up: the record is wrong, not the machine.
+: > "$T/alerts"
+VIGILANCE_LOCKER_UP=1 VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=recheck \
+  go open atmost
+expect_depth lock
+_said "OUR LOCKER IS STILL UP at 'open'" || fail "the re-record was not said
+$(tail -6 "$LOG")"
+[ "$(wc -l < "$T/locks" | tr -d ' ')" = 1 ] || fail "re-recording 'lock'
+ran the lock edge $(wc -l < "$T/locks" | tr -d ' ') times, want 1"
+grep -q '^drift-repaired|' "$T/alerts" || fail "a record corrected over a
+running locker raised no alert; something crossed unlock that should not have"
+# 7d. AT `lock` a running locker is the rung itself: a dark panel there is
+# relit, as ever, never "re-recorded".
+echo off > "$PANEL"
+VIGILANCE_LOCKER_UP=1 VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=wake-arm \
+  go lock atmost
+[ "$(cat "$PANEL")" = on ] || fail "a dark panel at 'lock' with its locker up
+was not relit
+$(tail -6 "$LOG")"
+# 7c. after a REAL unlock (no locker), `open` stands, and drift there (a
+# dark panel) is relit, never answered by locking.
+rm -f "$T/locker"
+VIGILANCE_SOURCE=locker-exit go open
+: > "$T/locks"
+echo off > "$PANEL"
+VIGILANCE_LOCKER_UP=0 VIGILANCE_AUDIT_SETTLE=0 VIGILANCE_SOURCE=manual \
+  go open atmost
+expect_depth open
+[ ! -s "$T/locks" ] || fail "with no locker up, a drifted 'open' locked"
+[ "$(cat "$PANEL")" = on ] || fail "a dark panel at 'open' was not relit"
 
 pass "declines verify; lit relit; dark re-darkened only when untouched"

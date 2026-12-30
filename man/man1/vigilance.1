@@ -127,7 +127,13 @@ tier, but ONLY when the idle clock shows no input since the rung was entered:
 a record can lead the machine, and re\-darkening a stale
 .B sleep
 would blank a user. With input since, or no idle clock, it is reported and
-left alone. Within
+left alone. A record shallower than
+.B lock
+over our own locker still running (past the settle window) is the record's
+error, not the machine's: it is re\-recorded as
+.B lock
+by an ordinary crossing, whose provider finds the locker up and starts
+nothing. Within
 .B VIGILANCE_AUDIT_SETTLE
 seconds of entering the rung, an unconfirmed repair is logged as
 .B UNSETTLED

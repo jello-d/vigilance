@@ -1805,12 +1805,41 @@ _audit_rung() {   # <why> -> 0 always: a decline's answer does not change
   fi
   AUDIT_RESULT=drift
   _log "DRIFT at '$_ar_r' ($1): $_ar_v"
+  if _locked_above_lock "$_ar_r"; then
+    _log "  OUR LOCKER IS STILL UP at '$_ar_r': the machine is LOCKED, so the"\
+" record is wrong, not the machine; re-recording 'lock'"
+    _ar_lrc=0
+    _cmd_go lock atleast || _ar_lrc=$?
+    AUDIT_RESULT=drift
+    if [ "$_ar_lrc" = 0 ] && [ "$(_depth)" = lock ]; then
+      AUDIT_RESULT=repaired
+      _alert drift-repaired "the record said '$_ar_r' while our locker was"\
+" still up (found by a $1); re-recorded as 'lock'; see the log"
+    fi
+    return 0
+  fi
   if _relight "$_ar_r" "$1"; then
     AUDIT_RESULT=repaired
     _alert drift-repaired "'$_ar_r' did not match its record (found by a"\
 " $1) and was repaired in place; see the log"
   fi
   return 0
+}
+
+# A RECORD SHALLOWER THAN `lock` OVER A LOCKER THAT IS STILL UP (2026-12-30:
+# a stray `locker-exit` crossed to `open` while swaylock held the session,
+# and the recheck logged DRIFT for half an hour while the screen stayed lit,
+# because at `open` nothing is due to lock or darken). The evidence wins over
+# the record: re-recorded as `lock` by an ordinary crossing, whose provider
+# finds its locker up and starts nothing. Only in the security direction,
+# only after the settle window (a real unlock's locker takes a moment to go),
+# and only where a lock provider is wired (a greeter has none).
+_locked_above_lock() {   # <rung> -> 0 if the rung is shallower than lock
+  _la_d=$(_depth_of "$1") || return 1
+  _la_l=$(_depth_of lock) || return 1
+  [ "$_la_d" -lt "$_la_l" ] || return 1
+  [ -n "$(_hooks_for lock)" ] || return 1
+  _r_locker_up   # the evidence: our locker, by the probe coherence uses
 }
 
 cmd_go() {   # <state> [force|only|atleast]

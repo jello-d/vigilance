@@ -1823,3 +1823,27 @@ f bin/vigilant
 t relight
 -   ALERT_DEFER=1   # audit: a decline alerts only through its verdict
 +   ALERT_DEFER=
+
+= open-over-a-running-locker-stays-open
+f bin/vigilant
+t relight
+-   if _locked_above_lock "$_ar_r"; then
++   if false; then
+
+= any-rung-over-a-locker-is-re-recorded
+f bin/vigilant
+t relight
+-   [ "$_la_d" -lt "$_la_l" ] || return 1
++   true
+
+= a-greeters-locker-is-taken-for-ours
+f bin/vigilant
+t relight
+-   [ -n "$(_hooks_for lock)" ] || return 1
++   true
+
+= open-is-re-recorded-with-no-locker-up
+f bin/vigilant
+t relight
+-   _r_locker_up   # the evidence: our locker, by the probe coherence uses
++   true
