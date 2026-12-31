@@ -33,7 +33,24 @@ _t0=$(date +%s)
 # The substrate's own S3 (the VM runner supplies rtcwake); `require suspend`
 # above means it is set.
 [ -n "${SCENARIO_SUSPEND_CMD:-}" ] || fail "no SCENARIO_SUSPEND_CMD"
-${SCENARIO_SUSPEND_CMD} >/dev/null 2>&1 || fail "the suspend cycle failed"
+# EVIDENCE, kept for a failure: what logind actually sent across the cycle
+# (the listener matches these lines), and what the suspend itself said.
+gdbus monitor --system --dest org.freedesktop.login1 > "$T/signals" 2>&1 &
+_gm=$!
+sleep 1
+_src=0
+${SCENARIO_SUSPEND_CMD} > "$T/suspend.out" 2>&1 || _src=$?
+sleep 2
+kill "$_gm" 2>/dev/null || true
+wait "$_gm" 2>/dev/null || true
+_evidence() {
+  echo "--- suspend (rc=$_src):"; cat "$T/suspend.out"
+  echo "--- logind signals across it:"; grep -v '^$' "$T/signals" | head -20
+  echo "--- the listener's journal:"
+  journalctl --no-pager -q _UID="$(id -u "$LOCKABLE_USER")" -n 25 2>&1 \
+    | cut -c1-200
+}
+[ "$_src" = 0 ] || fail "the suspend cycle failed: $(_evidence)"
 _el=$(( $(date +%s) - _t0 ))
 
 # The resume re-take is asynchronous: give the listener a moment.
@@ -46,11 +63,12 @@ _new=$(tail -n +$((_p0 + 1)) "$_vl" 2>/dev/null || true)
 printf '%s\n' "$_new" | grep -q "cross lock: open -> lock src=suspend" \
   || fail "a real suspend did not lock $LOCKABLE_USER's session first
 (src=suspend). Its log since the suspend:
-$_new"
+$_new
+$(_evidence)"
 [ "$(lockable_depth)" = lock ] || fail "after the suspend the depth is
 '$(lockable_depth)', not lock"
 lockable_guarded || fail "after resume the listener did not re-take its sleep
-inhibitor, so the NEXT suspend would not wait for the lock"
+inhibitor, so the NEXT suspend would not wait for the lock: $(_evidence)"
 # The bound held: logind's delay is 30s at most; the guard is 20.
 [ "$_el" -lt 60 ] || fail "the suspend cycle took ${_el}s: the inhibitor was
 held past the lock instead of released"
