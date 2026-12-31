@@ -70,7 +70,7 @@ $(find "$VIGILANCE_RUN_DIR" -type f | sed "s|$VIGILANCE_RUN_DIR/||" | head -20)"
 # ...AND THE LOG DID GROW, which is the precondition for the assertion above
 # meaning anything: if the crossings were being skipped, the state would also
 # hold still and this file would pass having tested nothing.
-_lines=$(wc -l < "$VIGILANCE_LOG" 2>/dev/null || echo 0)
+_lines=$(wc -l 2>/dev/null < "$VIGILANCE_LOG" || echo 0)
 [ "$_lines" -ge "$(( _n1 + _n2 ))" ] || fail "the log holds $_lines records for
 $(( _n1 + _n2 )) cycles, so the crossings above did not happen and nothing here
 is a measurement"

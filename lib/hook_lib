@@ -649,7 +649,7 @@ hook_proc_pids() {   # <name> -> prints every matching pid, one per line
   _hpf=1
   for _hpp in /proc/[0-9]*; do
     [ -r "$_hpp/comm" ] || continue
-    read -r _hpc < "$_hpp/comm" 2>/dev/null || continue
+    read -r _hpc 2>/dev/null < "$_hpp/comm" || continue
     if [ "$_hpc" = "$_hpn" ]; then
       printf '%s\n' "${_hpp#/proc/}"
       _hpf=0

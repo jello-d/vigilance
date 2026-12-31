@@ -1473,7 +1473,7 @@ t concur
 = concur-ignores-an-unarmed-heartbeat
 f libexec/hooks/swayidle-concur
 t concur
-- if ! tr '\0' '\n' < "$_cl" 2>/dev/null | grep -q -- "$MARK"; then
+- if ! tr '\0' '\n' 2>/dev/null < "$_cl" | grep -q -- "$MARK"; then
 + if false; then
 
 = overdue-acts-without-corroboration

@@ -182,7 +182,7 @@ export WAYLAND_DISPLAY SWAYSOCK
 [ "$(_power)" = on ] || fail "fixture: the private sway's output reads
 '$(_power)' before the descent"
 
-LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
 VIGILANCE_SOURCE=manual "$VIGILANT" go sleep >>"$T/out" 2>>"$T/stderr" \
   || fail "go sleep failed against the libinput sway"
 [ "$(_power)" = off ] || fail "the libinput sway's output did not power off"

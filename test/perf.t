@@ -93,7 +93,7 @@ The count below would be measuring a traversal that did not happen"
 # cheaper runner that had stopped wrapping its hooks in `timeout`: a cost
 # reduction that is a safety regression, and the one this test could be read as
 # encouraging.
-_tmo=$(grep -c '^timeout$' "$T/calls" 2>/dev/null || echo 0)
+_tmo=$(grep -c '^timeout$' "$T/calls" 2>/dev/null) || :; _tmo=${_tmo:-0}
 [ "$_tmo" -ge 4 ] || fail "the per-hook `timeout` bound did not run ($_tmo of 4
 hook invocations). Either the shim list lost `timeout` or the runner stopped
 bounding its hooks; the second is a security regression this must not pass"

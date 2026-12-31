@@ -48,7 +48,7 @@ _verifier() {   # <rc> [message]
 }
 _enforce() { _r=0; "$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || _r=$?
              printf '%s' "$_r"; }
-_alerts() { wc -l < "$T/alerts" 2>/dev/null | tr -d ' '; }
+_alerts() { wc -l 2>/dev/null < "$T/alerts" | tr -d ' '; }
 
 # The dedup IS the subject here, so turn it back on: scenario_init disables it
 # so ordinary tests can assert on alerts without depending on what an earlier
@@ -406,7 +406,7 @@ for _s in 45252 45317 45382 45447; do
   chmod +x "$VIGILANCE_HOOK_ROOT/watchdog.d/10-count"
   "$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
 done
-_n=$(grep -c '^watchdog$' "$T/alerts" 2>/dev/null || echo 0)
+_n=$(grep -c '^watchdog$' "$T/alerts" 2>/dev/null) || :; _n=${_n:-0}
 [ "$_n" -le 1 ] || fail "four passes over ONE unchanged finding notified $_n
 times, because the elapsed second count made each message unique. A dedup that
 hashes the message is defeated by any alert that counts upward, which is
@@ -422,7 +422,7 @@ for _b in 4 5; do
   chmod +x "$VIGILANCE_HOOK_ROOT/watchdog.d/10-count"
   "$VIGILANT" enforce >/dev/null 2>>"$T/stderr" || true
 done
-_n=$(grep -c '^watchdog$' "$T/alerts" 2>/dev/null || echo 0)
+_n=$(grep -c '^watchdog$' "$T/alerts" 2>/dev/null) || :; _n=${_n:-0}
 [ "$_n" -ge 2 ] || fail "two DIFFERENT findings (bus 4 and bus 5) collapsed to
 $_n notification(s). A number that identifies a thing is not a measurement of
 it, and merging those hides the second fault behind the first"

@@ -194,10 +194,10 @@ VIGILANCE_INHIBIT_FORCE=14400; export VIGILANCE_INHIBIT_FORCE
 # THEORY.md's rule for `plan`, `report` and `due` and applies here for the same
 # reason. The depth and the log are the two things that would show it.
 _d0=$("$VIGILANT" status 2>/dev/null | sed -n 's/^depth: *//p')
-_l0=$(wc -c < "$VIGILANCE_LOG" 2>/dev/null || echo 0)
+_l0=$(wc -c 2>/dev/null < "$VIGILANCE_LOG" || echo 0)
 _t >/dev/null
 _d1=$("$VIGILANT" status 2>/dev/null | sed -n 's/^depth: *//p')
-_l1=$(wc -c < "$VIGILANCE_LOG" 2>/dev/null || echo 0)
+_l1=$(wc -c 2>/dev/null < "$VIGILANCE_LOG" || echo 0)
 [ "$_d0" = "$_d1" ] || fail "the view MOVED the ladder: '$_d0' became '$_d1'"
 [ "$_l0" = "$_l1" ] || fail "the view wrote $(( _l1 - _l0 )) bytes to the edge
 log. A read-only verb that writes there manufactures history for the audit

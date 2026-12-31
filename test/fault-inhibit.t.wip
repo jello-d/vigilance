@@ -248,7 +248,7 @@ await 10 _inhibited || fail "logind did not report the idle inhibitor this
 cell holds, so the hold never took and the deferral below would be about
 nothing"
 
-LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
 _enf
 [ "$(crossed lock)" = 0 ] || fail "the first pass under the report bound
 crossed the lock edge. Acting inside the bound is the whole thing the gap
@@ -277,7 +277,7 @@ _force_pass() {
   _fi=0
   while [ "$_fi" -lt 5 ]; do
     await 40 _due_now || return 1
-    LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+    LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
     _enf
     [ "$(crossed lock)" -ge 1 ] && return 0
     case "$(_enfout)" in
@@ -313,7 +313,7 @@ force would be recording a lock that never happened: $(logsince)"
 _settle
 "$VIGILANT" timer reset >/dev/null 2>&1 \
   || fail "timer reset failed while a real inhibitor was held"
-LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
 _enf
 [ "$(crossed lock)" = 0 ] || fail "a reset hold was forced to lock anyway,
 which is the one thing the reset exists to prevent: $(_enfout)"
@@ -326,7 +326,7 @@ await 10 _uninhibited || fail "the inhibitor did not release, so the case
 below cannot tell a restored detector from a suppressed one"
 await 40 _due_now || fail "the edge stopped being due, so a silent detector
 here would be correct and this case could not tell that from a suppressed one"
-LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
 _enf
 said 'OVERDUE' || fail "with the hold released and the seat still idle past
 the deadline, the overdue detector stayed silent. The deferral has switched it

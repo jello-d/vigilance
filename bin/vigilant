@@ -801,7 +801,7 @@ _proc_pids() {   # <name> -> prints every matching pid, one per line
   _ppf=1
   for _ppp in /proc/[0-9]*; do
     [ -r "$_ppp/comm" ] || continue
-    read -r _ppc < "$_ppp/comm" 2>/dev/null || continue
+    read -r _ppc 2>/dev/null < "$_ppp/comm" || continue
     if [ "$_ppc" = "$_ppn" ]; then
       printf '%s\n' "${_ppp#/proc/}"
       _ppf=0
@@ -1034,7 +1034,7 @@ _rung_at() {   # integer -> rung
 # record that is not a rung", two states _depth deliberately collapses.
 _depth_recorded() {
   [ -r "$DEPTH_FILE" ] || return 1
-  cut -d' ' -f1 < "$DEPTH_FILE" 2>/dev/null || true
+  cut -d' ' -f1 2>/dev/null < "$DEPTH_FILE" || true
 }
 
 _depth() {   # the current rung
@@ -1057,7 +1057,7 @@ _depth() {   # the current rung
     # and unreliable (a flag set in a subshell never reaches the caller, which
     # this stack has paid for before). `status` and `report` say it instead,
     # exactly as they do for a clock skew.
-    _dv=$(cut -d' ' -f1 < "$DEPTH_FILE" 2>/dev/null || true)
+    _dv=$(cut -d' ' -f1 2>/dev/null < "$DEPTH_FILE" || true)
     if _depth_of "${_dv:-}" >/dev/null 2>&1; then
       printf '%s\n' "$_dv"
       return 0
@@ -1206,7 +1206,7 @@ CROSS_WAIT=${VIGILANCE_CROSS_WAIT-2}
 _crossing_held=
 
 _crossing_stale() {   # 0 if the lock's holder is gone
-  _cs_p=$(cut -d' ' -f1 < "$CROSSING_MARK" 2>/dev/null || true)
+  _cs_p=$(cut -d' ' -f1 2>/dev/null < "$CROSSING_MARK" || true)
   case "${_cs_p:-}" in
     ''|*[!0-9]*)
       # NO PID YET IS NOT A DEAD HOLDER. `mkdir` is the atomic claim and the
@@ -1260,7 +1260,7 @@ _crossing_begin() {
   # unserialised, which is the behaviour the token exists to avoid.
   _cb_t=${VIGILANCE_CROSS_TOKEN:-}
   if [ -n "$_cb_t" ]; then
-    _cb_h=$(cut -d' ' -f1 < "$CROSSING_MARK" 2>/dev/null || true)
+    _cb_h=$(cut -d' ' -f1 2>/dev/null < "$CROSSING_MARK" || true)
     if [ "$_cb_t" = "${_cb_h:-}" ]; then return 0; fi
   fi
   # THE RUNTIME DIR MUST EXIST BEFORE THE CLAIM. cmd_go creates it, but this
@@ -1323,8 +1323,8 @@ _last_ascent() {   # epoch of the last ascent, or 0
 
 _crossing_inflight() {   # 0 if an edge is genuinely being crossed right now
   [ -r "$CROSSING_MARK" ] || return 1
-  _cp=$(cut -d' ' -f1 < "$CROSSING_MARK" 2>/dev/null || true)
-  _ct=$(cut -d' ' -f2 < "$CROSSING_MARK" 2>/dev/null || true)
+  _cp=$(cut -d' ' -f1 2>/dev/null < "$CROSSING_MARK" || true)
+  _ct=$(cut -d' ' -f2 2>/dev/null < "$CROSSING_MARK" || true)
   case "${_cp:-}" in ''|*[!0-9]*) return 1 ;; esac
   case "${_ct:-}" in ''|*[!0-9]*) return 1 ;; esac
   # Fail OPEN on every doubt. `kill -0` also fails for a process we do not own,
@@ -5905,7 +5905,7 @@ _overdue_span() {   # <edge> -> seconds, or nothing
   # every `vigilant timer` printed "cannot open ...: No such file" while
   # otherwise working, in the one view a human runs most.
   [ -r "$OVERDUE_SINCE" ] || return 0
-  read -r _ose _oss _osl < "$OVERDUE_SINCE" 2>/dev/null || return 0
+  read -r _ose _oss _osl 2>/dev/null < "$OVERDUE_SINCE" || return 0
   case "${_oss:-}" in '' | *[!0-9]*) return 0 ;; esac
   [ "${_ose:-}" = "${1:-}" ] || return 0
   # _elapsed REFUSES A FUTURE STAMP rather than returning a negative, and
@@ -5923,7 +5923,7 @@ _overdue_track() {   # <edge> -> seconds overdue, 0 on a fresh episode
   _otn=$(date +%s)
   _ots=
   if [ -r "$OVERDUE_SINCE" ] \
-     && read -r _otre _otrs _otrl < "$OVERDUE_SINCE" 2>/dev/null; then
+     && read -r _otre _otrs _otrl 2>/dev/null < "$OVERDUE_SINCE"; then
     case "${_otrs:-}" in '' | *[!0-9]*) _otrs= ;; esac
     case "${_otrl:-}" in '' | *[!0-9]*) _otrl= ;; esac
     if [ "${_otre:-}" = "$_ote" ] && [ -n "$_otrs" ] && [ -n "$_otrl" ]; then

@@ -37,7 +37,7 @@ edge=${1:-${VIGILANCE_EDGE:-}}
 # deadline feeds the overdue detector directly.
 if [ -n "${VIGILANCE_IDLE_CMDLINE:-}" ]; then
   [ -r "$VIGILANCE_IDLE_CMDLINE" ] || exit 0
-  _args=$(tr '\0' ' ' < "$VIGILANCE_IDLE_CMDLINE" 2>/dev/null || true)
+  _args=$(tr '\0' ' ' 2>/dev/null < "$VIGILANCE_IDLE_CMDLINE" || true)
 else
   _pidf=${XDG_RUNTIME_DIR:-/tmp}/swayidle-mgr/swayidle.pid
   _mpid=$(cat "$_pidf" 2>/dev/null || true)
@@ -47,7 +47,7 @@ else
   # before killing it.
   if [ -n "$_mpid" ] &&
      [ "$(cat "/proc/$_mpid/comm" 2>/dev/null)" = swayidle ]; then
-    _args=$(tr '\0' ' ' < "/proc/$_mpid/cmdline" 2>/dev/null || true)
+    _args=$(tr '\0' ' ' 2>/dev/null < "/proc/$_mpid/cmdline" || true)
   else
     _args=$(ps -o args= -C swayidle 2>/dev/null | head -1 || true)
   fi

@@ -161,7 +161,7 @@ done
 rm -f "$USER_LOCK/99-vig-dangling"
 printf 'lock %s\n' "$(date +%s)" > "${XDG_RUNTIME_DIR}/vigilance/depth"
 _relocked() { [ "$(crossed lock)" -ge 1 ] || locker_up; }
-LOG_FROM=$(wc -l < "$LOG" 2>/dev/null || echo 0)
+LOG_FROM=$(wc -l 2>/dev/null < "$LOG" || echo 0)
 "$VIGILANT" go lock atleast >/dev/null 2>&1 || true
 if ! await 15 _relocked && ! logsince | grep -q 'RE-ASSERTED'; then
   _drop_sink

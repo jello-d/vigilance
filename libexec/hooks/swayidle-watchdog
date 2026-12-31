@@ -101,7 +101,7 @@ if [ -z "$_cl" ]; then
   [ -n "${_pid:-}" ] && _cl=/proc/$_pid/cmdline
 fi
 if [ -n "${_cl:-}" ] && [ -r "$_cl" ]; then
-  if ! tr '\0' '\n' < "$_cl" 2>/dev/null | grep -q -- "$MARK"; then
+  if ! tr '\0' '\n' 2>/dev/null < "$_cl" | grep -q -- "$MARK"; then
     echo "the running idle timer has no '$MARK' heartbeat in its argv, so it"\
 " emits nothing to watch however healthy it is. It predates the heartbeat;"\
 " restart vigilance-idle.service (or relogin) and this becomes answerable."

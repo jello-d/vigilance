@@ -121,7 +121,7 @@ if [ -z "${_cl:-}" ] || [ ! -r "$_cl" ]; then
 " is armed is unknown and its silence means nothing"
   exit 78
 fi
-if ! tr '\0' '\n' < "$_cl" 2>/dev/null | grep -q -- "$MARK"; then
+if ! tr '\0' '\n' 2>/dev/null < "$_cl" | grep -q -- "$MARK"; then
   echo "the running idle timer has no '$MARK' heartbeat in its argv, so it"\
 " observes nothing this hook could read. It predates the heartbeat; restart"\
 " vigilance-idle.service (or relogin) and this becomes answerable."

@@ -356,7 +356,7 @@ runcmd:
       systemctl reload systemd-logind >/dev/null 2>&1 \
         || systemctl restart systemd-logind >/dev/null 2>&1 || true
       echo "  lid -> lock: $(loginctl show-seat seat0 2>/dev/null \
-        | grep -c . || echo 0) seat props readable"
+        | grep -c . || true) seat props readable"
 
       echo "=== user systemd instance (so --user units are REAL here) ==="
       # The guest is root, and root gets no user manager by default because
@@ -771,15 +771,16 @@ runcmd:
       if [ -e /dev/uinput ]; then
         python3 /root/vigilance/test/uinject lid close 6 >/dev/null 2>&1 &
         sleep 4
-        _lidsw=$(grep -c "uinject-lid" /proc/bus/input/devices 2>/dev/null \
-          || echo 0)
+        _lidsw=$(grep -c "uinject-lid" /proc/bus/input/devices 2>/dev/null) \
+          || :
+        _lidsw=${_lidsw:-0}
         echo "  device seen by the kernel: $_lidsw"
         # THE DECISIVE EVIDENCE is logind's OWN journal line, the same
         # "Lid closed." that appeared on manifold when the real bug fired.
         # Anything less is inference: the kernel seeing a switch says nothing
         # about whether logind found it through udev and acted on it.
         _lidlog=$(journalctl -u systemd-logind --no-pager --since "-30s" \
-          2>/dev/null | grep -c "Lid closed" || echo 0)
+          2>/dev/null | grep -c "Lid closed" || true)
         echo "  logind said 'Lid closed': $_lidlog"
         wait 2>/dev/null || true
         python3 /root/vigilance/test/uinject key 5 2>&1 | sed 's/^/  /'
@@ -960,8 +961,8 @@ runcmd:
           echo "  Xorg (modesetting) up on :98"
           _xd=$(DISPLAY=:98 xset q | sed -n 's/.*DPMS is //p' | head -1)
           echo "  :98 DPMS is ${_xd:-<no DPMS block>}"
-          echo "  :98 xorg log on DPMS: $(grep -ci dpms /tmp/xorg98.log \
-            2>/dev/null || echo 0) line(s)"
+          _xn=$(grep -ci dpms /tmp/xorg98.log 2>/dev/null) || :
+          echo "  :98 xorg log on DPMS: ${_xn:-0} line(s)"
           grep -i dpms /tmp/xorg98.log 2>/dev/null | head -3 \
             | sed 's/^/    /' || true
           echo "  drm devices in the guest: $(ls /dev/dri 2>/dev/null \
@@ -1101,7 +1102,7 @@ runcmd:
             xfconf-query -c xfce4-power-manager -lv 2>&1 | head -24 \
               | sed 's/^/    /'
             echo "  xfce processes: $(pgrep -c -f 'xfce4-' 2>/dev/null \
-              || echo 0)"
+              || :)"
             # LEFT LIT WHATEVER HAPPENED, because everything after this shares
             # the server and a scenario inheriting a dark :98 would fail about
             # the wrong thing.
@@ -1494,7 +1495,7 @@ fi
 # kernel and anything else means it booted and died later. Reading that off a
 # `ls` was the step that turned a 30-minute dead end into three measurements.
 if ! grep -q 'VIGILANCE_VM_EXIT=' "$CONSOLE" 2>/dev/null; then
-  echo "vm: console is $(wc -c <"$CONSOLE" 2>/dev/null || echo 0) bytes" >&2
+  echo "vm: console is $(wc -c 2>/dev/null <"$CONSOLE" || echo 0) bytes" >&2
   if [ -s "$VMF/qemu.err" ]; then
     echo "vm: qemu said:" >&2
     sed -n '1,10p;s/^/  /' "$VMF/qemu.err" >&2

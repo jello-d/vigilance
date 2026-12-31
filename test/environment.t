@@ -50,7 +50,7 @@ for _r in $(seq 1 25); do
       fi ) &
   done
   wait
-  _w=$(grep -c w "$_d/res" 2>/dev/null || echo 0)
+  _w=$(grep -c w "$_d/res" 2>/dev/null) || :; _w=${_w:-0}
   [ "$_w" = 1 ] || _bad=$((_bad + 1))
 done
 [ "$_bad" = 0 ] || fail "'set -C' with a redirect was not exclusive in $_bad of

@@ -94,7 +94,7 @@ and acpid started after it, setup.sh check did not call the power key armed:
 $_chk"
 
 _vlog() { lockable_log; }
-_vlog_at() { wc -l < "$(_vlog)" 2>/dev/null || echo 0; }
+_vlog_at() { wc -l 2>/dev/null < "$(_vlog)" || echo 0; }
 _vlog_since() { tail -n +$(( ${1:-0} + 1 )) "$(_vlog)" 2>/dev/null || true; }
 _press() {
   python3 "$HERE/test/uinject" power 3 2 >/dev/null 2>&1 || true

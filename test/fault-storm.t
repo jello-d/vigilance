@@ -38,7 +38,7 @@ BURST=${VIGILANCE_STORM_BURST:-100}
 _cleanup() { lockable_stop; session_done; rm -rf "$T"; }
 trap '_cleanup' EXIT INT TERM HUP
 
-_log_at()    { wc -l < "$(lockable_log)" 2>/dev/null || echo 0; }
+_log_at()    { wc -l 2>/dev/null < "$(lockable_log)" || echo 0; }
 _log_since() {
   tail -n +$(( ${1:-0} + 1 )) "$(lockable_log)" 2>/dev/null || true
 }

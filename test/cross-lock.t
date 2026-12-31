@@ -27,7 +27,8 @@ scenario_init cross-lock
 
 LOCK=$VIGILANCE_RUN_DIR/crossing.lock
 _crossings() {
-  grep -c "cross lock: open -> lock" "$T/vigilant.log" 2>/dev/null || echo 0
+  _cx=$(grep -c "cross lock: open -> lock" "$T/vigilant.log" 2>/dev/null) || :
+  echo "${_cx:-0}"
 }
 
 # A hook slow enough that concurrent callers genuinely overlap. Without it the

@@ -241,10 +241,10 @@ go lock
 # that has nothing to do with the claim, and a test that fails on a clock is
 # one that gets deleted rather than read.
 _before=$("$VIGILANT" status 2>/dev/null | grep '^depth:' || true)
-_lbefore=$(wc -l < "$VIGILANCE_LOG" 2>/dev/null | tr -d ' ')
+_lbefore=$(wc -l 2>/dev/null < "$VIGILANCE_LOG" | tr -d ' ')
 "$VIGILANT" plan >/dev/null 2>&1 || true
 _after=$("$VIGILANT" status 2>/dev/null | grep '^depth:' || true)
-_lafter=$(wc -l < "$VIGILANCE_LOG" 2>/dev/null | tr -d ' ')
+_lafter=$(wc -l 2>/dev/null < "$VIGILANCE_LOG" | tr -d ' ')
 [ "$_before" = "$_after" ] || fail "plan moved the machine
 (before: $_before / after: $_after). It is offline by contract"
 [ "$_lbefore" = "$_lafter" ] || fail "plan wrote $(( _lafter - _lbefore ))
