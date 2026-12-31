@@ -30,19 +30,32 @@ lockable_as "$LOCKABLE_V" force open >/dev/null 2>&1 || true
 _vl=$(lockable_log)
 _p0=$(wc -l 2>/dev/null < "$_vl" || echo 0)
 _t0=$(date +%s)
-# The substrate's own S3 (the VM runner supplies rtcwake); `require suspend`
-# above means it is set.
-[ -n "${SCENARIO_SUSPEND_CMD:-}" ] || fail "no SCENARIO_SUSPEND_CMD"
+# THROUGH LOGIND, the way a real box suspends (lid, key, idle, menu). The
+# substrate's `rtcwake -m mem` writes /sys/power/state directly, so logind
+# sends no PrepareForSleep and nothing is ever asked to wait: measured here,
+# the first run of this cell saw no signal at all. So rtcwake only sets the
+# alarm (`-m no`) and logind does the suspend.
+command -v rtcwake >/dev/null 2>&1 || fail "no rtcwake to set the wake alarm"
 # EVIDENCE, kept for a failure: what logind actually sent across the cycle
 # (the listener matches these lines), and what the suspend itself said.
 gdbus monitor --system --dest org.freedesktop.login1 > "$T/signals" 2>&1 &
 _gm=$!
 sleep 1
 _src=0
-${SCENARIO_SUSPEND_CMD} > "$T/suspend.out" 2>&1 || _src=$?
+{ rtcwake -m no -s 8 && systemctl suspend; } > "$T/suspend.out" 2>&1 \
+  || _src=$?
+# `systemctl suspend` only queues the job: wait for logind to say it resumed.
+_i=0
+while [ "$_i" -lt 120 ] \
+    && ! grep -q 'PrepareForSleep (false' "$T/signals" 2>/dev/null; do
+  sleep 0.5; _i=$((_i + 1))
+done
 sleep 2
 kill "$_gm" 2>/dev/null || true
 wait "$_gm" 2>/dev/null || true
+if ! grep -q 'PrepareForSleep (false' "$T/signals" 2>/dev/null; then
+  _src="$_src, and logind never said it resumed"
+fi
 _evidence() {
   echo "--- suspend (rc=$_src):"; cat "$T/suspend.out"
   echo "--- logind signals across it:"; grep -v '^$' "$T/signals" | head -20
