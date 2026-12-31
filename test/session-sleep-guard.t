@@ -16,8 +16,10 @@ set -eu
 session_init session-sleep-guard
 require suspend
 
-_cleanup() { lockable_stop; session_done; rm -rf "$T"; }
-trap '_cleanup' EXIT INT TERM HUP
+# REPLACES harness_lib's trap, so its scratch removal is chained here with
+# the literal it baked in, never `rm -rf` of a variable.
+# shellcheck disable=SC2064  # expanding _T_LITERAL now is the point
+trap "lockable_stop; session_done; rm -rf $_T_LITERAL" EXIT INT TERM HUP
 
 [ -x "$LOCKABLE_V" ] || fail "no published vigilant at $LOCKABLE_V"
 lockable_start   # asserts the listener is up and its inhibitor held
@@ -28,7 +30,10 @@ lockable_as "$LOCKABLE_V" force open >/dev/null 2>&1 || true
 _vl=$(lockable_log)
 _p0=$(wc -l 2>/dev/null < "$_vl" || echo 0)
 _t0=$(date +%s)
-scenario_suspend
+# The substrate's own S3 (the VM runner supplies rtcwake); `require suspend`
+# above means it is set.
+[ -n "${SCENARIO_SUSPEND_CMD:-}" ] || fail "no SCENARIO_SUSPEND_CMD"
+${SCENARIO_SUSPEND_CMD} >/dev/null 2>&1 || fail "the suspend cycle failed"
 _el=$(( $(date +%s) - _t0 ))
 
 # The resume re-take is asynchronous: give the listener a moment.
