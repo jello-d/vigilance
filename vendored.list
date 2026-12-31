@@ -1,7 +1,13 @@
-# Files copied from agent-tools (github.com/jello-d/agent-tools, private),
-# each with its sha256 as copied. test/vendored.t checks the hashes in any
-# clone; `vendor check` / `vendor sync` compare with the originals.
+# Files copied from agent-tools (github.com/jello-d/agent-tools, private)
+# and shared-notes, each with its sha256 as copied. test/vendored.t checks
+# the hashes in any clone; `vendor check` / `vendor sync` compare with the
+# originals (shared-notes needs `--source shared-notes=DIR`).
 test/shim_lib  agent-tools  lib/test/shim_lib
   sha256 af701e04b75d6064439f78d2902820342b20a0dc94a1041e85bf0c9f20191093
 test/vendored.t  agent-tools  lib/test/vendored.t
   sha256 5ad6712c26c26304b0a5104a00691a4c604794f52c3f36d708291555dfa2a091
+test/conventions.t  shared-notes  _conventions.t
+  sha256 549a8530d92f5c974e6e2e4a6ad39ad08c5f3ca7fc4f18f859aa27eecf43faf1
+.githooks/pre-commit  shared-notes  _pre-commit
+  sha256 9b761959a0b176c949590857c237ba722d6045e3d21616abe39ffda9fb1dbbaf
+  mode exec
