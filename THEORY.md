@@ -1013,7 +1013,7 @@ to `open` over a locked screen (2026-12-30). So `test/run`, `test/mutate` and
 every test run alone enter `test/jail`: its own pid namespace, no network or
 bus, an empty `/run` and `$HOME`, a read-only root, no device nodes.
 `jail.t` checks each wall from inside. No bwrap means no run;
-`VIGILANCE_TEST_HOST=<reason>` is the single escape, for tracing a live bug.
+`TEST_HOST_REASON=<why>` is the single escape, for tracing a live bug.
 
 On top of that:
 

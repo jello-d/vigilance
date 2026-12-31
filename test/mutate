@@ -26,7 +26,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 # IN THE JAIL (test/jail), before the scratch copy exists: every mutant is
 # code that was made wrong on purpose, and one crossed the live box to `open`
 # from a test that had not yet sandboxed itself (2026-12-30).
-[ -n "${VIGILANCE_TEST_JAILED:-}" ] \
+[ -n "${TEST_JAILED:-}" ] \
   || exec "$HERE/test/jail" sh "$HERE/test/mutate" "$@"
 CORPUS=$HERE/test/mutants.rec
 # Generous against the slowest single test (a few seconds here, and the VM

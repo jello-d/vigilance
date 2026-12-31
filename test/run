@@ -15,8 +15,8 @@ set -eu
 _dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # THE WHOLE SUITE RUNS IN THE JAIL (test/jail): no host process, socket,
 # runtime dir or home is reachable from a test. The VM tier passes straight
-# through; VIGILANCE_TEST_HOST=<reason> is the only way out on a desk.
-[ -n "${VIGILANCE_TEST_JAILED:-}" ] || exec "$_dir/jail" sh "$_dir/run" "$@"
+# through; TEST_HOST_REASON=<why> is the only way out on a desk.
+[ -n "${TEST_JAILED:-}" ] || exec "$_dir/jail" sh "$_dir/run" "$@"
 
 # The capabilities this substrate can honour. test/vm/run sets a longer list.
 #

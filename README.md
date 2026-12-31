@@ -773,7 +773,7 @@ own pid namespace, no network or bus, an empty `/run` and `$HOME`, a
 read-only root and no device nodes, so a wrong test (or a mutant, wrong on
 purpose) cannot find, unlock or blank the live session. `test/jail.t`
 checks each wall from inside. With no bwrap the suite refuses to run;
-`VIGILANCE_TEST_HOST=<reason>` runs it unjailed, for tracing a live bug, and
+`TEST_HOST_REASON=<why>` runs it unjailed, for tracing a live bug, and
 says so. The VM substrate needs none of this: the guest is the sandbox.
 
 ### The third tier: do the guards actually bite?

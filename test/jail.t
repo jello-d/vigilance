@@ -9,11 +9,11 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 harness_init jail
 
-case "${VIGILANCE_TEST_JAILED:-}" in
+case "${TEST_JAILED:-}" in
   1) ;;
   # The runner reads "(needs X)" as a capability name: keep X one word.
   vm) echo "skip jail (needs desk)"; exit 0 ;;   # the guest is the sandbox
-  *) echo "jail.t: running unjailed (${VIGILANCE_TEST_JAILED:-unset})" >&2
+  *) echo "jail.t: running unjailed (${TEST_JAILED:-unset})" >&2
      echo "skip jail (needs jail)"; exit 0 ;;
 esac
 
@@ -25,9 +25,15 @@ pid namespace, so a test can find, watch and signal the live locker"
 [ "$(cat /proc/1/comm)" = bwrap ] || fail "pid 1 is $(cat /proc/1/comm), not
 the jail's own"
 
-# no session sockets, no bus.
-[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}${DBUS_SESSION_BUS_ADDRESS:-}" ] \
-  || fail "a session address reached the jail"
+# no session sockets, no bus, and the caller's environment is CLEARED: an
+# agent's or a session's variables never reach a test.
+for _v in WAYLAND_DISPLAY DISPLAY DBUS_SESSION_BUS_ADDRESS SWAYSOCK \
+          WAYFIRE_SOCKET XDG_STATE_HOME XDG_CONFIG_HOME TMPDIR; do
+  eval "_x=\${$_v+set}"
+  [ -z "$_x" ] || fail "\$$_v reached the jail"
+done
+_leak=$(env | sed -n 's/^\(MUX_[A-Z_]*\|CLAUDE[A-Z_]*\)=.*/\1/p')
+[ -z "$_leak" ] || fail "the caller's environment reached the jail:" $_leak
 for _s in /run/user/*/wayland-* /run/user/*/bus /tmp/.X11-unix/*; do
   [ ! -e "$_s" ] || fail "a host session socket is visible: $_s"
 done
@@ -37,6 +43,11 @@ done
 at $HOME/.local/state/vigilance.log"
 [ ! -e "$HOME/bin" ] && [ ! -e "$HOME/.config" ] || fail "the host's home is
 visible inside the jail"
+
+# the installed package and its machine hooks are masked (test/jail.conf).
+for _m in /opt/vigilance /etc/vigilance; do
+  [ -z "$(ls -A "$_m" 2>/dev/null)" ] || fail "$_m is visible in the jail"
+done
 
 # the rest of the filesystem is read-only, and devices are not there.
 ! ( : > /usr/.vigilance-jail-probe ) 2>/dev/null || fail "/usr is writable"
@@ -51,4 +62,4 @@ done
 # and the scratch dirs a test does write are private and writable.
 : > "$T/probe" || fail "the test's own scratch dir is not writable"
 
-pass "$_n processes, no sockets, home masked, / read-only, no devices"
+pass "$_n processes, no sockets or env, home and install masked, / ro, no devs"
