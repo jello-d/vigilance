@@ -199,10 +199,10 @@ account needs the SHARED install, not the tier user's own prefix"
   sed "s#@PLUGINS@#/opt/vigilance/libexec#g" \
     "$HERE/systemd/vigilance-logind.service" > "$LOCKABLE_UNIT" \
     || fail "could not render the logind listener unit"
-  lockable_as systemctl --user daemon-reload >/dev/null 2>&1 || true
-  lockable_as systemctl --user restart vigilance-logind.service \
-    >/dev/null 2>&1 || true
-  # `su -l`, because pam_systemd registers a Class=user session for it.
+  # THE SESSION FIRST, THEN THE LISTENER: the listener resolves its own
+  # session when it starts and exits n/a (78) when there is none, as it must
+  # for an enclave or a greeter. `su -l`, because pam_systemd registers a
+  # Class=user session for it.
   setsid su -l "$LOCKABLE_USER" -c 'sleep 240' >/dev/null 2>&1 &
   LOCKABLE_HOLD=$!
   _ls=0
@@ -213,9 +213,37 @@ account needs the SHARED install, not the tier user's own prefix"
   [ -n "$(lockable_id)" ] || fail "no lockable Class=user session appeared for
 $LOCKABLE_USER, so a lock signal has nowhere to land and every assertion after
 this would pass without the mechanism running"
+  # WHAT A DESKTOP SESSION'S COMPOSITOR DOES: import its name into the user
+  # manager, which the unit's desktop-gate reads. `sway` is on the shipped
+  # list; the real gate runs, reading it as a real session would.
+  lockable_as systemctl --user set-environment XDG_CURRENT_DESKTOP=sway \
+    >/dev/null 2>&1 || true
+  lockable_as systemctl --user daemon-reload >/dev/null 2>&1 || true
+  lockable_as systemctl --user restart vigilance-logind.service \
+    >/dev/null 2>&1 || true
   [ "$(lockable_as systemctl --user is-active vigilance-logind.service 2>&1)" \
     = active ] || fail "vigilance's logind listener is not active for
-$LOCKABLE_USER, so nothing is waiting for Session.Lock"
+$LOCKABLE_USER, so nothing is waiting for Session.Lock:
+$(lockable_as systemctl --user status vigilance-logind.service 2>&1 \
+  | tail -6)"
+  # AND IT HOLDS ITS SLEEP INHIBITOR, asked of the real logind.
+  _ls=0
+  while [ "$_ls" -lt 40 ]; do
+    if lockable_guarded; then break; fi
+    sleep 0.25; _ls=$((_ls + 1))
+  done
+  lockable_guarded || fail "the listener is up but holds no sleep delay
+inhibitor for $LOCKABLE_USER, so a suspend would not wait for the lock:
+$(systemd-inhibit --list --no-pager 2>&1 | head -12)"
+}
+
+# Is vigilance's sleep delay inhibitor held for that account? The listener's
+# entry, read from the real logind.
+lockable_guarded() {
+  systemd-inhibit --list --no-pager --no-legend 2>/dev/null \
+    | awk -v u="$(id -u "$LOCKABLE_USER")" \
+      '$1 == "vigilance" && $2 == u && / delay$/ && / sleep / { f = 1 }
+       END { exit !f }'
 }
 
 lockable_stop() {

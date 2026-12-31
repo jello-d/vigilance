@@ -1,23 +1,38 @@
-# Cross the lock edge on logind's Session.Lock (AC lid-close via
-# HandleLidSwitchExternalPower=lock, or `loginctl lock-session`).
+# This session's logind listener: cross the lock edge on Session.Lock (lid
+# close via HandleLidSwitch*=lock, `loginctl lock-session`), lock the session
+# before the machine sleeps (a sleep DELAY inhibitor), restore on resume, and
+# end with the session (docs/session-scope.md).
 #
 # Replaces smart-trigger.service. systemd has D-Bus activation on NAME
-# requests, not on signals, so something must hold the subscription; but once
-# the lock's LIFETIME belongs to systemd rather than to the trigger, that
-# something is a five-line subscriber instead of a 150-line daemon.
+# requests, not on signals, so something must hold the subscription.
 #
-# Restart=always because this is the Session.Lock responder: a listener that
-# dies must come back, not silently stop guarding. That silent-stop is exactly
-# how the idle timer sat dead for two days.
+# ONE PER DESKTOP SESSION, like any desktop's own locker: bound to
+# graphical-session.target (started after the compositor imports
+# XDG_CURRENT_DESKTOP, which default.target is not), admitted by desktop-gate
+# against the desktop list, never for a system-range user (the greeter,
+# tackup's enclaves). The listener itself also refuses any session that is not
+# its own uid's Class=user one; these conditions are belts, not the guard.
+#
+# RESTARTED ON FAILURE, NEVER ON n/a OR A SESSION'S END. A listener that dies
+# must come back, not silently stop guarding (how the idle timer once sat dead
+# for two days). But exit 78 (no session of ours here) and exit 0 (our session
+# ended) are answers: restarting them would loop to the start limit and read
+# as failed.
 [Unit]
-Description=vigilance: cross the lock edge on logind Session.Lock
-After=default.target
+Description=vigilance: this session's logind listener (lock, sleep, resume)
+Documentation=man:vigilance(1)
+ConditionUser=!@system
+PartOf=graphical-session.target
+After=graphical-session.target
 
 [Service]
 Type=simple
+ExecCondition=@PLUGINS@/triggers/desktop-gate
 ExecStart=@PLUGINS@/triggers/logind-lock
-Restart=always
+Restart=on-failure
 RestartSec=2
+SuccessExitStatus=78
+RestartPreventExitStatus=78
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target

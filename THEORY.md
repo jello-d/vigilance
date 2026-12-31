@@ -164,6 +164,17 @@ wishes are visible.
         answer reads, and "cannot tell" when it cannot)
         outstanding.t (n/a keeps it, tiers apart, unwired uncounted, the
         recheck run with none of the caller's environment, both exit-2s)
+    41  one resolver says which session is ours (this uid's Class=user
+        session; an enclave or greeter has none); a seated session the seat
+        is not showing leaves the hardware to the one it is; each session
+        is locked before sleep by its own listener's delay inhibitor, which
+        is released on every path, and a missing one is a FAIL that
+        restarts it
+        session-scope.t (enclave, greeter, two sessions, cannot tell; the
+        active rule and its seatless and unknown cases; the gate's case;
+        the listener's own-session Lock, sleep, resume, re-assert and end,
+        its hold never handed to a locker; enforce's two-pass guard;
+        report's other users), logind-hint.t
 
 ### Why the idle reading has two ceilings and not one
 

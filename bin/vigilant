@@ -29,6 +29,8 @@
 #   vigilant idle [--json]    seconds idle, whether anything else holds it
 #                             up, keep-awake: facts for an integrator
 #   vigilant outstanding [clear]  hook failures still true (grep exits)
+#   vigilant session          which logind session is ours (0 yes, 1 none,
+#                             2 cannot tell)
 #   vigilant enforce          the supervision loop, for a timer
 #   vigilant audit            did past events produce the edges they should?
 #
@@ -1548,8 +1550,28 @@ _run_hooks() {   # edge from [suffix]
   # this is the loop where that is worth not paying. Hoisting it also puts the
   # one call in the same place as the kind it travels with.
   _intent=$(_intent_of "$_edge")
+  # MACHINE SCOPE IS THE HARDWARE, and an inactive session leaves it to the
+  # seat's foreground one (_session_inactive). Ladder edges only: the cross
+  # kinds' machine hooks (journal, idle counters) are not hardware. Asked
+  # only when a machine-scope hook is listed; said once per tier.
+  _moff=
+  case $_list in
+    *"$MACHINE_HOOK_ROOT"/*)
+      if ! _is_cross_kind "$_edge" && _session_inactive; then
+        _moff=1
+        _log "machine-scope $_edge$_sfx hooks n/a: session $SESS_ID is not" \
+          "the seat's active one; the foreground session owns the hardware"
+      fi ;;
+  esac
   while IFS= read -r _h; do
     if [ -z "$_h" ]; then continue; fi
+    if [ -n "$_moff" ]; then
+      case $_h in "$MACHINE_HOOK_ROOT"/*)
+        HOOKS_NA=$((HOOKS_NA + 1))
+        HOOKS_NA_NAMES="$HOOKS_NA_NAMES ${_h##*/}"
+        continue ;;
+      esac
+    fi
     # IN-SHELL, not `basename`: this loop is the hottest path in the package
     # (once per hook per edge) and perf.t measures exactly this. `${_h##*/}` is
     # what basename does for an absolute path, and _hooks_for only ever emits
@@ -2848,16 +2870,138 @@ _r_session() {
   if [ -n "${VIGILANCE_SESSION+x}" ]; then printf '%s' "$VIGILANCE_SESSION"
     return 0
   fi
-  loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}' \
-    | while read -r _s; do
-        [ -n "$_s" ] || continue
-        eval "$(loginctl show-session "$_s" \
-          -p Type -p Class -p State -p Seat 2>/dev/null)"
-        case "${Type:-}:${Class:-}:${State:-}" in
-          wayland:user:active|x11:user:active)
-            [ -n "${Seat:-}" ] && { echo "$_s"; break; } ;;
-        esac
-      done
+  # OUR OWN session, through the one resolver, and only a graphical, seated,
+  # active one: that is what makes the `open` default a claim. It used to
+  # take the first such session of ANY user.
+  _session_self || return 0
+  case "$SESS_TYPE:$SESS_STATE" in
+    wayland:active|x11:active) [ -z "$SESS_SEAT" ] || printf '%s' "$SESS_ID" ;;
+  esac
+}
+
+# --- which session is ours --------------------------------------------------
+# THE ONE RESOLVER (docs/session-scope.md, items 6 and 8): report, the hook
+# runner (the active-session rule), enforce's sleep guard, and through
+# `vigilant session` the logind listener and logind-hint all ask this, so
+# they cannot disagree about which session is ours.
+#
+# OURS MEANS THIS UID'S Class=user SESSION, never "the first graphical one".
+# An enclave (its own uid and user manager, drawing in its owner's
+# compositor) has no Class=user session of its own, so it resolves to NONE,
+# and can never reach across to lock its owner's session. A greeter's session
+# is Class=greeter: also none.
+#
+# Several (one user, two logins): the one XDG_SESSION_ID names, else the one
+# seated session, else CANNOT TELL. The rest go in SESS_OTHERS, so a second
+# graphical session of one user is named, never silently missed.
+#
+# One `show-session` per candidate WITHOUT --value: name=value lines, parsed
+# by name, because --value prints in systemd's order and has swapped two
+# fields here once. Bounded: logind not answering is "cannot tell".
+#
+# Returns 0 found (SESS_ID SESS_SEAT SESS_ACTIVE SESS_STATE SESS_TYPE set), 1
+# none, 2 cannot tell. Cached for the process. VIGILANCE_SESSION, the
+# scenarios' seam, names the id outright (empty: none) and leaves every
+# property unknown, so nothing keyed on a property (the active rule) fires.
+_SESS_RC=
+_session_self() {
+  if [ -n "$_SESS_RC" ]; then return "$_SESS_RC"; fi
+  SESS_ID= SESS_SEAT= SESS_ACTIVE= SESS_STATE= SESS_TYPE= SESS_OTHERS=
+  if [ -n "${VIGILANCE_SESSION+x}" ]; then
+    SESS_ID=$VIGILANCE_SESSION
+    if [ -n "$SESS_ID" ]; then _SESS_RC=0; else _SESS_RC=1; fi
+    return "$_SESS_RC"
+  fi
+  _ss_uid=$(id -u)
+  if ! _ss_l=$(timeout -k 1 3 loginctl list-sessions --no-legend \
+      2>/dev/null); then
+    _SESS_RC=2; return 2
+  fi
+  _ss_c= _ss_seated= _ss_n=0 _ss_ns=0
+  for _ss_s in $(printf '%s\n' "$_ss_l" \
+      | awk -v u="$_ss_uid" '$2 == u { print $1 }'); do
+    case $_ss_s in *[!A-Za-z0-9]*) continue ;; esac
+    _ss_cl= _ss_st=
+    while IFS='=' read -r _ss_k _ss_v; do
+      case $_ss_k in
+        Class) _ss_cl=$_ss_v ;;
+        State) _ss_st=$_ss_v ;;
+      esac
+    done <<EOF
+$(timeout -k 1 3 loginctl show-session "$_ss_s" -p Class -p State \
+  2>/dev/null)
+EOF
+    [ "$_ss_cl" = user ] || continue
+    [ "$_ss_st" != closing ] || continue
+    _ss_c="$_ss_c $_ss_s"; _ss_n=$((_ss_n + 1))
+    _ss_seat=$(timeout -k 1 3 loginctl show-session "$_ss_s" -p Seat \
+      --value 2>/dev/null) || _ss_seat=
+    if [ -n "$_ss_seat" ]; then
+      _ss_seated="$_ss_seated $_ss_s"; _ss_ns=$((_ss_ns + 1))
+    fi
+  done
+  _ss_pick=
+  case " $_ss_c " in
+    *" ${XDG_SESSION_ID:-.} "*) _ss_pick=$XDG_SESSION_ID ;;
+  esac
+  if [ -z "$_ss_pick" ]; then
+    if [ "$_ss_n" = 1 ]; then _ss_pick=${_ss_c# }
+    elif [ "$_ss_ns" = 1 ]; then _ss_pick=${_ss_seated# }
+    fi
+  fi
+  if [ -z "$_ss_pick" ]; then
+    SESS_OTHERS=${_ss_c# }
+    if [ "$_ss_n" = 0 ]; then _SESS_RC=1; else _SESS_RC=2; fi
+    return "$_SESS_RC"
+  fi
+  for _ss_s in $_ss_c; do
+    [ "$_ss_s" = "$_ss_pick" ] || SESS_OTHERS="$SESS_OTHERS $_ss_s"
+  done
+  SESS_OTHERS=${SESS_OTHERS# }
+  SESS_ID=$_ss_pick
+  while IFS='=' read -r _ss_k _ss_v; do
+    case $_ss_k in
+      Seat) SESS_SEAT=$_ss_v ;;
+      Active) SESS_ACTIVE=$_ss_v ;;
+      State) SESS_STATE=$_ss_v ;;
+      Type) SESS_TYPE=$_ss_v ;;
+    esac
+  done <<EOF
+$(timeout -k 1 3 loginctl show-session "$SESS_ID" -p Seat -p Active -p State \
+  -p Type 2>/dev/null)
+EOF
+  _SESS_RC=0
+  return 0
+}
+
+# THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION (docs/session-scope.md,
+# item 9). True only when we KNOW our session is seated and not the one the
+# seat is showing; every "cannot tell" runs the hardware as before, because a
+# block may refuse to take the machine down but never to bring it up, and a
+# seatless session has no seat to fight over. The greeter has no Class=user
+# session, so this never applies there (its launcher gates itself).
+_session_inactive() {
+  _session_self || return 1
+  [ -n "$SESS_SEAT" ] && [ "$SESS_ACTIVE" = no ]
+}
+
+cmd_session() {
+  _cs_rc=0
+  _session_self || _cs_rc=$?
+  case $_cs_rc in
+    0) printf 'id=%s seat=%s active=%s state=%s type=%s\n' "$SESS_ID" \
+         "${SESS_SEAT:--}" "${SESS_ACTIVE:-?}" "${SESS_STATE:-?}" \
+         "${SESS_TYPE:-?}"
+       [ -z "$SESS_OTHERS" ] || printf 'others=%s\n' "$SESS_OTHERS" ;;
+    1) echo "no Class=user session for uid $(id -u)" >&2 ;;
+    *) if [ -n "$SESS_OTHERS" ]; then
+         echo "cannot tell which session is ours: $SESS_OTHERS (none is" \
+           "XDG_SESSION_ID, and not exactly one is seated)" >&2
+       else
+         echo "cannot tell: logind did not answer list-sessions" >&2
+       fi ;;
+  esac
+  return "$_cs_rc"
 }
 
 # THE SECTIONS, split out of what had grown to a 177-line cmd_report. Each
@@ -3656,6 +3800,91 @@ _rep_cursor() {
 " painted-black mode wants pairing with a compositor-level auto-hide, and a"\
 " cursor.d hook is how this box would say so" ;;
   esac
+}
+
+# Every uid holding a SLEEP DELAY inhibitor, one per line, from busctl's
+# ListInhibitors: `a(ssssuu) N` then N groups of what, who, why, mode, uid,
+# pid. Strings are quoted and may hold spaces, so this walks tokens rather
+# than splitting fields.
+_sleep_delay_uids() {
+  timeout -k 1 3 busctl --no-pager call org.freedesktop.login1 \
+    /org/freedesktop/login1 org.freedesktop.login1.Manager ListInhibitors \
+    2>/dev/null | awk '{
+      n = 0; s = $0
+      while (length(s)) {
+        sub(/^ +/, "", s)
+        if (s == "") break
+        if (substr(s, 1, 1) == "\"") {
+          s = substr(s, 2); i = index(s, "\""); if (!i) i = length(s) + 1
+          t[++n] = substr(s, 1, i - 1); s = substr(s, i + 1)
+        } else {
+          i = index(s, " "); if (!i) i = length(s) + 1
+          t[++n] = substr(s, 1, i - 1); s = substr(s, i)
+        }
+      }
+      for (k = 3; k + 5 <= n + 1; k += 6)
+        if (t[k] ~ /(^|:)sleep(:|$)/ && t[k + 3] == "delay") print t[k + 4]
+    }'
+}
+
+# IS EVERY SESSION LOCKED BEFORE SLEEP? Ours by our own inhibitor; every
+# other user's seated Class=user session by SOME sleep delay inhibitor of
+# its uid (its desktop's locker, or its own vigilance). So a user nobody
+# wired is flagged by anyone else's vigilance (docs/session-scope.md, 11).
+_rep_sleep_guard() {
+  echo "-- sleep guard --"
+  _rsg=0
+  _session_self || _rsg=$?
+  if [ "$_rsg" = 0 ] && [ -n "$SESS_STATE" ]; then
+    _rsh=0
+    _sleep_guard_held "$SESS_ID" || _rsh=$?
+    case $_rsh in
+      0) _r_ok "session $SESS_ID: vigilance holds its sleep inhibitor" ;;
+      1) _r_bad "session $SESS_ID: NO vigilance sleep inhibitor; a suspend" \
+           "now would not wait for the lock (is vigilance-logind running?)" ;;
+      *) _r_info "session $SESS_ID: cannot tell (logind did not list" \
+           "its inhibitors)" ;;
+    esac
+    [ -z "$SESS_OTHERS" ] || _r_bad "this user also has session(s)" \
+      "$SESS_OTHERS; one graphical session per user is guarded"
+  elif [ "$_rsg" = 0 ]; then
+    _r_info "session $SESS_ID: its state is not known here; not checked"
+  elif [ "$_rsg" = 1 ]; then
+    _r_info "no session of ours; nothing of ours to guard"
+  else
+    _r_info "cannot tell which session is ours"
+  fi
+  # A SCENARIO'S SESSION IS A FIXTURE (VIGILANCE_SESSION), so the other
+  # users here would be the developer's box: not asked.
+  if [ -n "${VIGILANCE_SESSION+x}" ]; then
+    _r_info "other users: not checked under VIGILANCE_SESSION"
+    return 0
+  fi
+  if ! _rsl=$(timeout -k 1 3 loginctl list-sessions --no-legend \
+      2>/dev/null); then
+    _r_info "other users: cannot tell (logind did not list sessions)"
+    return 0
+  fi
+  _rsu=$(_sleep_delay_uids) || _rsu=
+  _rsn=0
+  for _rss in $(printf '%s\n' "$_rsl" \
+      | awk -v u="$(id -u)" '$2 != u { print $1 ":" $2 }'); do
+    _rsi=${_rss%%:*}; _rsid=${_rss#*:}
+    case $_rsi$_rsid in *[!A-Za-z0-9]*) continue ;; esac
+    _rsc=$(timeout -k 1 3 loginctl show-session "$_rsi" -p Class --value \
+      2>/dev/null) || _rsc=
+    _rst=$(timeout -k 1 3 loginctl show-session "$_rsi" -p Seat --value \
+      2>/dev/null) || _rst=
+    [ "$_rsc" = user ] && [ -n "$_rst" ] || continue
+    _rsn=$((_rsn + 1))
+    if printf '%s\n' "$_rsu" | grep -qx -- "$_rsid"; then
+      _r_ok "session $_rsi (uid $_rsid): a sleep delay inhibitor is held"
+    else
+      _r_bad "session $_rsi (uid $_rsid) holds NO sleep delay inhibitor:" \
+        "nothing locks it before sleep"
+    fi
+  done
+  [ "$_rsn" -gt 0 ] || _r_info "no other user's seated session"
 }
 
 _rep_triggers() {
@@ -4543,6 +4772,7 @@ cmd_report() {
   _rep_coverage
   _rep_cursor
   _rep_triggers
+  _rep_sleep_guard
   _rep_deadlines
   _rep_machinery
   _rep_actuators
@@ -5354,6 +5584,54 @@ cmd_due() {   # [edge]
 #
 # A hook exits 0 for healthy, 1 for "the thing I watch is not doing its job",
 # 78 for "I cannot tell".
+# --- the sleep guard ---------------------------------------------------------
+# docs/session-scope.md, item 11. Our session is locked before sleep only
+# while this uid's logind listener holds its sleep DELAY inhibitor. A dead
+# listener's inhibitor dies with it, and logind then sleeps without waiting
+# for anyone: silent, unless something asks. So every pass asks.
+#
+# OUR OWN ENTRY IS FULLY KNOWN (the listener sets every field), so it is
+# matched exactly in busctl's output rather than parsed out of it.
+# Returns 0 held, 1 not held, 2 cannot tell.
+_sleep_guard_held() {   # <session-id>
+  _sgh=$(timeout -k 1 3 busctl --no-pager call org.freedesktop.login1 \
+    /org/freedesktop/login1 org.freedesktop.login1.Manager ListInhibitors \
+    2>/dev/null) || return 2
+  _sgw="\"sleep\" \"vigilance\" \"lock session $1 before sleep\""
+  case $_sgh in *"$_sgw \"delay\" $(id -u) "*) return 0 ;; esac
+  return 1
+}
+
+# TWO PASSES BEFORE A VERDICT: between PrepareForSleep and the resume the
+# listener has released it on purpose, and a pass landing in the moment
+# after a resume, before the re-take, would cry wolf. A second consecutive
+# miss is a FAIL, an alert, and a restart of the listener: the check repairs
+# what it reports. No session of ours, or one not active or online, is not
+# guarded by us, and says nothing.
+_SG_MISS=$RUN_DIR/sleep-guard-missing
+_enforce_sleep_guard() {
+  _session_self || return 0
+  case $SESS_STATE in active|online) ;; *) return 0 ;; esac
+  _sgr=0
+  _sleep_guard_held "$SESS_ID" || _sgr=$?
+  case $_sgr in
+    0) rm -f -- "$_SG_MISS" 2>/dev/null || true; return 0 ;;
+    2) return 0 ;;
+  esac
+  if [ ! -e "$_SG_MISS" ]; then
+    : > "$_SG_MISS" 2>/dev/null || true
+    return 0
+  fi
+  _log "FAIL: session $SESS_ID holds no vigilance sleep inhibitor on two" \
+    "passes running, so a suspend now would NOT wait for the lock;" \
+    "restarting vigilance-logind.service"
+  _alert sleep-unguarded "session $SESS_ID is not guarded before sleep:" \
+    "a suspend now would not be locked first"
+  timeout -k 1 5 systemctl --user restart vigilance-logind.service \
+    >/dev/null 2>&1 || _log "  and the restart did not succeed"
+  return 1
+}
+
 _run_watchdogs() {   # -> 0 healthy or unknown, 1 something is not doing its job
   _wl=$(_hooks_for watchdog)
   if [ -z "$_wl" ]; then return 0; fi
@@ -6513,6 +6791,9 @@ cmd_enforce() {
   # deadline exists is a different question from whether the machinery that
   # would meet it is alive, and every early return below would skip it.
   _run_watchdogs || _erc=1
+  # AND THE SLEEP GUARD, unconditional for the same reason: a suspend can
+  # come at any rung, and an early return must not skip asking.
+  _enforce_sleep_guard || _erc=1
   # THE INHIBIT SPAN, UNCONDITIONAL FOR THE SAME REASON AND A SHARPER VERSION
   # OF IT. A span is a claim about an UNBROKEN hold, so a pass that skipped the
   # sampling is indistinguishable from a release; worse, a span that restarts
@@ -6914,7 +7195,7 @@ _U="usage: vigilant go <open|lock|sleep|suspend> [atleast|atmost]
                  | timer [reset]
                  | keep-awake [status|off|cycle|more|less|<duration>]
                  | holders [--json] | holder-go <source>:<token>
-                 | idle [--json] | outstanding [clear]
+                 | idle [--json] | outstanding [clear] | session
        (the wiring audit is 'setup.sh check', not a verb here)"
 _sub=${1:-}
 if [ "$#" -gt 0 ]; then shift; fi
@@ -6957,6 +7238,7 @@ case "$_sub" in
   holders) cmd_holders "${1:-}" ;;
   idle)    cmd_idle "${1:-}" ;;
   outstanding) cmd_outstanding "${1:-}" ;;
+  session) cmd_session ;;
   holder-go)
     if [ "$#" -lt 1 ]; then
       echo "vigilant: 'holder-go' needs <source>:<token>" >&2; exit 2

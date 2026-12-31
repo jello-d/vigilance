@@ -35,6 +35,8 @@ vigilance \- edge framework for what a machine does when you step away
 .br
 .B vigilant outstanding
 .RI [ clear ]
+|
+.B session
 .br
 .B swayidle-mgr ", " idle-capture ", " lock-watch
 .SH DESCRIPTION
@@ -439,6 +441,54 @@ raised can clear itself once nothing is outstanding;
 when the entry could not be written, so the flag stays up rather than
 clearing falsely.
 .PP
+.B "vigilant session"
+names the logind session that is OURS: this uid's
+.B Class=user
+session, never the first graphical one. With several, the one
+.B XDG_SESSION_ID
+names, else the one seated; the rest are printed as
+.BR others= ,
+because one graphical session per user is guarded and a second is named,
+never missed. An enclave (its own uid, drawing in its owner's compositor) and
+a greeter have none. One line,
+.BR "id= seat= active= state= type=" ;
+exit 0 found, 1 none, 2 cannot tell. report, the active\-session rule,
+enforce's sleep guard, the logind listener and logind\-hint all ask this one
+resolver.
+.PP
+THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION. On a ladder edge, a
+session that is seated but not the one its seat shows runs its user\-scope
+hooks (the locker, mute) and leaves every machine\-scope hook n/a, said once
+per tier in the log, so two sessions never fight over a panel, DDC or a
+backlight. Anything less than known (no seat, cannot tell) runs the hardware
+as before. Coming back to the foreground is a crossing
+.RB ( src=session\-active )
+whose verify repairs what the other session left.
+.PP
+THE SLEEP GUARD. The listener (vigilance\-logind.service, one per desktop
+session) holds a logind sleep DELAY inhibitor (who
+.BR vigilance ):
+on PrepareForSleep it locks
+.RB ( "go lock atleast" ,
+.BR src=suspend ),
+verifies, and lets go, within
+.B VIGILANCE_SLEEP_LOCK_BOUND
+seconds; on resume it re\-takes it and restores
+.RB ( "go lock atmost" ,
+.BR src=resume ).
+It answers only its own session's
+.BR Session.Lock ,
+exits n/a (78) when there is no session of ours and 0 when its session is
+removed, neither restarted. Every
+.B enforce
+pass asks logind whether the inhibitor is held; missing on two passes in a
+row is a FAIL, a
+.B sleep\-unguarded
+alert and a restart of the listener.
+.B report
+also names any other user's seated session that holds no sleep delay
+inhibitor at all.
+.PP
 Only the
 .B lock
 edge is ever forced. A dark rung is reported and never acted on, for the reason
@@ -742,10 +792,16 @@ distinguish.
 a human asking, by keybind or by hand.
 .TP
 .B suspend
-the system sleep unit, before S3.
+before the system sleeps: the session's logind listener on PrepareForSleep
+(and, until it is retired, the system sleep unit).
 .TP
 .B resume
-the resume unit, after it.
+after it: the listener on PrepareForSleep(false) (and the resume unit).
+.TP
+.B session\-active
+the session coming back to its seat's foreground (a VT switch), so its
+hardware is re\-asserted
+.RB ( "go lock atmost" ).
 .TP
 .B locker\-exit
 the locker's unit stopping, which is how an unlock is DETECTED: nothing
@@ -1241,6 +1297,15 @@ asks wayfire's
 .TP
 .B VIGILANCE_HOOK_TIMEOUT
 per-hook bound, seconds (default 10)
+.TP
+.B VIGILANCE_SLEEP_LOCK_BOUND
+the logind listener's bound on locking and verifying before sleep, seconds
+(default 20); it must stay under logind's InhibitDelayMaxSec
+.TP
+.B VIGILANCE_DESKTOPS
+the desktop list desktop\-gate reads (default /etc/vigilance/desktops, else
+the shipped lib/session/desktops): names exactly as XDG_CURRENT_DESKTOP spells
+them
 .TP
 .B VIGILANCE_AUDIT_TIMEOUT
 the audit tier's larger bound (default 60)

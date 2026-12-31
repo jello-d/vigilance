@@ -1,0 +1,13 @@
+# lib/session/desktops - the desktops vigilance's in-session units serve.
+#
+# DATA, read by libexec/triggers/desktop-gate (the units' ExecCondition).
+# One name per line, spelled EXACTLY as XDG_CURRENT_DESKTOP spells it (case
+# matters: wayfire says `Wayfire`, sway says `sway`). A machine-scope
+# /etc/vigilance/desktops, when present, replaces this list (tackup declares
+# it). docs/session-scope.md, item 3.
+#
+# XFCE is NOT here yet: its session does not start graphical-session.target,
+# so the units would never start there; it needs an XDG autostart entry
+# first. A name here with no way to start is coverage claimed, not given.
+Wayfire
+sway

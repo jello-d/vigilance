@@ -1,5 +1,8 @@
 #!/bin/sh
-# logind-lock - TRIGGER SOURCE: cross the lock edge on logind's Session.Lock.
+# logind-lock - TRIGGER SOURCE: this session's logind listener. It crosses
+# the lock edge on Session.Lock, holds a sleep DELAY inhibitor so the session
+# is locked before the machine sleeps, restores on resume, and ends with its
+# session (docs/session-scope.md).
 #
 # Replaces bin/smart-trigger's `listen` mode. systemd has D-Bus activation on
 # NAME requests, not on signals, so something must hold the subscription; but
@@ -44,10 +47,152 @@ if [ -z "$VIGILANT" ] || [ ! -x "$VIGILANT" ]; then
   exit 1
 fi
 
-exec gdbus monitor --system --dest org.freedesktop.login1 2>/dev/null \
-  | while IFS= read -r _line; do
-      case "$_line" in
-        *"Session.Lock ()"*)
-          VIGILANCE_SOURCE=logind "$VIGILANT" go lock atleast || true ;;
-      esac
-    done
+# --- which session is ours --------------------------------------------------
+# The runner's resolver, never a second copy: this uid's Class=user session.
+# None (an enclave, the greeter, an ssh-only user) is n/a, exit 78, which the
+# unit neither restarts nor reads as failed. Cannot tell is a failure: the
+# unit retries it, and a persistent one ends at the start limit, loudly.
+_sinfo=$("$VIGILANT" session 2>/dev/null) && _src=0 || _src=$?
+case $_src in
+  0) ;;
+  1) echo "logind-lock: no Class=user session for uid $(id -u); nothing" \
+       "to guard here (n/a)" >&2
+     exit 78 ;;
+  *) echo "logind-lock: cannot tell which session is ours" \
+       "($("$VIGILANT" session 2>&1 >/dev/null || true))" >&2
+     exit 1 ;;
+esac
+_sid=${_sinfo#id=}
+_sid=${_sid%%[!A-Za-z0-9]*}
+if [ -z "$_sid" ]; then
+  echo "logind-lock: unusable session line from vigilant: $_sinfo" >&2
+  exit 1
+fi
+case $_sinfo in
+  *others=*)
+    # ONE GRAPHICAL SESSION PER USER is the declared limit (item 8): a user
+    # manager is per user. The others are NAMED, never silently missed.
+    echo "logind-lock: FAIL: uid $(id -u) also has session(s)" \
+      "${_sinfo##*others=}; only session $_sid is guarded" >&2 ;;
+esac
+# The object path from logind, never hand-escaped ("4" is "_34").
+_spath=$(busctl --no-pager call org.freedesktop.login1 \
+  /org/freedesktop/login1 org.freedesktop.login1.Manager GetSession s "$_sid" \
+  2>/dev/null | awk '{gsub(/"/, "", $2); print $2}') || _spath=
+case $_spath in
+  /org/freedesktop/login1/session/*) ;;
+  *) echo "logind-lock: cannot resolve session $_sid to its object path" >&2
+     exit 1 ;;
+esac
+
+# --- the sleep delay inhibitor ----------------------------------------------
+# HELD while the session is up, so logind waits for us before sleeping
+# (polkit inhibit-delay-sleep: any session may). RELEASED once the lock is
+# done or has failed, on every path; a killed listener's dies with it. The
+# bound stays under logind's InhibitDelayMaxSec (tackup sets 30s), so a lock
+# that hangs costs a late sleep, never a held one.
+BOUND=${VIGILANCE_SLEEP_LOCK_BOUND:-20}
+case $BOUND in ''|*[!0-9]*) BOUND=20 ;; esac
+#
+# HELD BY A PIPE, NOT A PID. systemd-inhibit runs `cat` on a FIFO whose write
+# end this shell holds on fd 4; closing fd 4 ends cat, cat's end ends
+# systemd-inhibit, and that releases the inhibitor. No signal, no process
+# name to match, nothing orphaned per suspend, and a listener killed outright
+# closes fd 4 by dying, so the inhibitor can never outlive it.
+#
+# EVERY CHILD IS STARTED WITH `4>&-`: a locker started directly inherits
+# whatever the listener holds, and one holding the write end would keep cat
+# reading, so the inhibitor would never release and every suspend would wait
+# out logind's whole delay.
+_inh=
+_take() {
+  [ -z "$_inh" ] || return 0
+  _hf=$_rd/logind-lock.$$.hold
+  rm -f -- "$_hf"
+  mkfifo "$_hf" || { echo "logind-lock: cannot make $_hf" >&2; return 1; }
+  systemd-inhibit --what=sleep --mode=delay --who=vigilance \
+    --why="lock session $_sid before sleep" cat <"$_hf" >/dev/null &
+  _inh=$!
+  exec 4>"$_hf"
+  rm -f -- "$_hf"
+}
+_release() {
+  [ -n "$_inh" ] || return 0
+  exec 4>&-
+  wait "$_inh" 2>/dev/null || true
+  _inh=
+}
+
+# LOCK, PROVE IT, LET GO. What lock-on-sleep.service did as a root-run unit,
+# now as this session's user. `atleast`: a session already dark is already
+# secured, and must not be lit in the last moment before sleep.
+_before_sleep() {
+  _bs=0
+  VIGILANCE_SOURCE=suspend VIGILANT=$VIGILANT timeout -k 2 "$BOUND" \
+    sh -c '"$VIGILANT" go lock atleast && "$VIGILANT" verify' >/dev/null \
+    4>&- || _bs=$?
+  case $_bs in
+    0) ;;
+    124|137) echo "logind-lock: FAIL: the lock before sleep did not finish" \
+               "in ${BOUND}s; releasing so the sleep is late, not held" >&2 ;;
+    *) echo "logind-lock: FAIL: the lock before sleep exited $_bs; the" \
+         "session may sleep UNLOCKED (see the vigilance log)" >&2 ;;
+  esac
+  _release
+}
+# RE-ARM FIRST, so a second suspend straight after this one is covered too,
+# then restore: `atmost`, never descending (src=resume).
+_after_sleep() {
+  _take
+  VIGILANCE_SOURCE=resume "$VIGILANT" go lock atmost >/dev/null 4>&- \
+    || true
+}
+
+# --- the subscription -------------------------------------------------------
+# A FIFO, not `gdbus | while`, so the loop and the inhibitor's pid live in
+# THIS shell and the EXIT trap can release it. The inhibitor is taken when
+# gdbus says it is watching logind ("is owned by"), so no sleep can begin
+# between holding it and hearing PrepareForSleep. gdbus MONITORS
+# unprivileged; dbus-monitor on the system bus is root-only.
+_rd=${XDG_RUNTIME_DIR:-/tmp}/vigilance
+mkdir -p "$_rd"
+_fifo=$_rd/logind-lock.$$.fifo
+rm -f -- "$_fifo"
+mkfifo "$_fifo"
+gdbus monitor --system --dest org.freedesktop.login1 >"$_fifo" 2>/dev/null &
+_mon=$!
+trap '_release; kill "$_mon" 2>/dev/null || true' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+exec 3<"$_fifo"
+rm -f -- "$_fifo"
+
+# `Session.Lock ()` excludes `Session.Unlock ()` (a different string), and
+# only OUR session's path counts: logind sends one Lock per session, and
+# answering another session's would lock ours for it.
+_pchg="$_spath: org.freedesktop.DBus.Properties.PropertiesChanged"
+while IFS= read -r _line <&3; do
+  case $_line in
+    *"is owned by"*) _take ;;
+    "$_spath: org.freedesktop.login1.Session.Lock ()"*)
+      VIGILANCE_SOURCE=logind "$VIGILANT" go lock atleast 4>&- || true ;;
+    *": org.freedesktop.login1.Manager.PrepareForSleep (true"*)
+      _before_sleep ;;
+    *": org.freedesktop.login1.Manager.PrepareForSleep (false"*)
+      _after_sleep ;;
+    *": org.freedesktop.login1.Manager.SessionRemoved ('$_sid',"*)
+      # THE LISTENER ENDS WITH ITS SESSION (item 10): a killed compositor can
+      # leave graphical-session.target up, and this must not go on holding
+      # an inhibitor for, or acting on behalf of, a session that is gone.
+      echo "logind-lock: session $_sid ended; releasing and exiting" >&2
+      exit 0 ;;
+    "$_pchg"*"'Active': <true>"*)
+      # BACK IN THE FOREGROUND (a VT switch): its hardware was left to the
+      # other session, so a crossing re-asserts it. `atmost`: never darker.
+      VIGILANCE_SOURCE=session-active "$VIGILANT" go lock atmost \
+        >/dev/null 4>&- || true ;;
+  esac
+done
+echo "logind-lock: the logind monitor ended; exiting for a restart" >&2
+exit 1

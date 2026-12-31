@@ -39,54 +39,40 @@ if ! command -v busctl >/dev/null 2>&1; then
   exit 78
 fi
 
-# WHICH session. THE SEAT IS THE DISCRIMINATOR, and it has to be checked
-# properly in both halves of this, because both were wrong:
-#
-# 1. `loginctl list-sessions --no-legend` PRINTS `-` FOR AN EMPTY SEAT, not an
-#    empty field, so the old `$4 != ""` excluded nothing and the fallback picked
-#    the FIRST row for this user, which is logind's seatless `manager` session.
-#    Measured live on both boxes: it picked session 2, seat `-`, every time.
-# 2. XDG_SESSION_ID WAS TRUSTED BLINDLY, and in a non-interactive ssh it names
-#    the ssh session (measured: Id=2095 Seat= Type=tty Remote=yes). Setting that
-#    session's hint leaves the graphical one stale while reporting success.
-#
-# THE CONSEQUENCE WAS LIVE AND EXACTLY WHAT THIS HOOK EXISTS TO PREVENT. The
-# `lock` edge comes from the compositor, which HAS XDG_SESSION_ID, so the hint
-# was set true on the right session. The `unlock` edge comes from the locker
-# unit's teardown, which does NOT, so it fell back to session 2 and failed:
-#
-#   21:43:12 cross unlock: lock -> open
-#   21:43:12 logind-hint: SetLockedHint false failed for session 2
-#
-# LockedHint therefore went true and was never cleared, and logind read `yes`
-# while the depth record, swaylock and screen-lock.service all said unlocked.
-# The standard interface lying is the whole reason this hook was written.
-#
-# An earlier comment here claimed Type=wayland/x11 was checked too. It was not.
-# The seat is the right discriminator on its own: it is what tells a real
-# session from logind's bookkeeping entries. So the claim is dropped rather
-# than implemented.
-_seated() {   # <session-id> -> 0 if it has a real seat
-  [ -n "${1:-}" ] || return 1
-  _st=$(loginctl show-session "$1" -p Seat --value 2>/dev/null || true)
-  [ -n "${_st:-}" ]
-}
-
-_sid=${XDG_SESSION_ID:-}
-_seated "$_sid" || _sid=
-if [ -z "$_sid" ]; then
-  _sid=$(loginctl list-sessions --no-legend 2>/dev/null | awk -v u="$(id -un)" '
-    $3 == u && $4 != "" && $4 != "-" { print $1; exit }')
+# WHICH session: the runner's resolver (`vigilant session`, this uid's own
+# Class=user session), never a copy. This hook once chose by itself and got
+# both halves wrong: `loginctl list-sessions` prints `-` for an empty seat, so
+# it picked logind's seatless manager session, and XDG_SESSION_ID in a
+# non-interactive ssh named the ssh session. LockedHint then went true and was
+# never cleared. One resolver for every caller is the fix for the class.
+_self_dir=$(dirname "$_self")
+VIGILANT=${VIGILANT:-$_self_dir/../../bin/vigilant}
+[ -x "$VIGILANT" ] || VIGILANT=$(command -v vigilant 2>/dev/null || true)
+_sinfo=
+if [ -n "$VIGILANT" ] && [ -x "$VIGILANT" ]; then
+  _sinfo=$("$VIGILANT" session 2>/dev/null) || _sinfo=
 fi
+_sid=${_sinfo#id=}
+_sid=${_sid%%[!A-Za-z0-9]*}
 if [ -z "$_sid" ]; then
-  # 78, NOT 1. A box with no seated session for this user (a headless server,
-  # an ssh-only context) has nothing to report against, and that is "I could
-  # not look", not "I tried and failed". Exit 1 here would raise a hook-failed
-  # alert on every unlock on a machine where nothing is wrong, which is the
-  # cry-wolf this suite bans. It became reachable the moment the seat check
-  # above started excluding the manager session it used to settle for.
-  echo "logind-hint: no seated session for $(id -un); nothing to report" >&2
+  # 78, NOT 1. A box with no session of ours (a headless server, an ssh-only
+  # context, an enclave) has nothing to report against: "I could not look",
+  # not "I tried and failed", and exit 1 would alert on every unlock.
+  echo "logind-hint: no session of $(id -un)'s to report against" >&2
   exit 78
+fi
+
+# LOCKED ONLY WHEN PROVEN. `true` is set only if the locker is up (the
+# shipped locker-up verifier, asked for the lock edge), so LockedHint is a
+# fact other desktops and the coverage check can read, not the act tier's
+# intention. Unproven: left as it is, and said.
+if [ "$_hint" = true ]; then
+  if ! VIGILANCE_EDGE=lock VIGILANCE_KIND=verify \
+       "$_self_dir/locker-up" lock >/dev/null 2>&1; then
+    echo "logind-hint: the locker is not up; LockedHint NOT set true for" \
+      "session $_sid" >&2
+    exit 1
+  fi
 fi
 
 # Resolve the object path via GetSession rather than escaping the id by hand:

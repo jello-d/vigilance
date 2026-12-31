@@ -24,6 +24,10 @@
 # cleared, and logind read `yes` while the depth record, swaylock and
 # screen-lock.service all said unlocked.
 #
+# The choice of session is now the runner's (`vigilant session`, this uid's
+# own Class=user session), so this drives the REAL resolver through the hook.
+# And `true` is set only when locker-up proves the lock.
+#
 # THE FIXTURE MUST PRINT `-`, or it cannot express the bug: the same reason a
 # boolean lock-unit fixture could not express `activating` and shipped a defect
 # to a live box twice. Stubbing loginctl and busctl is legitimate here for the
@@ -35,33 +39,43 @@ set -eu
 harness_init logind-hint
 
 HOOK=$HERE/libexec/hooks/logind-hint
-mkdir -p "$T/bin"
+ME=$(id -u)
+mkdir -p "$T/bin" "$T/ls"
 PATH="$T/bin:$PATH"; export PATH
+unset VIGILANCE_SESSION XDG_SESSION_ID 2>/dev/null || true
 
-# A REAL FLEET LAYOUT, taken from `loginctl list-sessions` on a live box: two
-# seatless `manager` bookkeeping sessions first, then the real wayland one. The
-# ORDER matters: the bug was taking the first match, so a fixture listing the
-# real session first would pass with the defect present.
+# Sessions: 1 another user's, 2 OUR seatless manager session (the one the old
+# code picked), 9 our seated Class=user session.
+_fixture() {   # <with-9: yes|no>
+  {
+    printf '1 1001 other - 2093 manager - no -\n'
+    printf '2 %s me - 2088 manager - no -\n' "$ME"
+    [ "$1" = no ] || printf '9 %s me seat0 5471 user tty7 no -\n' "$ME"
+  } > "$T/ls/list"
+  printf 'Class=manager\nState=active\nSeat=\nActive=no\nType=unspecified\n' \
+    > "$T/ls/2"
+  printf 'Class=user\nState=active\nSeat=seat0\nActive=yes\nType=wayland\n' \
+    > "$T/ls/9"
+}
 cat > "$T/bin/loginctl" <<EOF
 #!/bin/sh
-case "\$1" in
-  list-sessions)
-    printf '1 1001 other           -     2093 manager -    no -\n'
-    printf '2 1000 %s           -     2088 manager -    no -\n' "\$(id -un)"
-    printf '9 1000 %s           seat0 5471 user    tty7 no -\n' "\$(id -un)"
-    ;;
+d=$T/ls
+case \$1 in
+  list-sessions) cat "\$d/list" ;;
   show-session)
-    # -p Seat --value
-    case "\$2" in
-      9) printf 'seat0\n' ;;
-      *) printf '\n' ;;
-    esac
-    ;;
+    f=\$d/\$2; shift 2; [ -f "\$f" ] || exit 1
+    val= props=
+    while [ \$# -gt 0 ]; do
+      case \$1 in -p) props="\$props \$2"; shift 2 ;; --value) val=1; shift ;;
+        *) shift ;; esac
+    done
+    for p in \$props; do
+      l=\$(grep "^\$p=" "\$f" || true)
+      if [ -n "\$val" ]; then printf '%s\n' "\${l#*=}"
+      else [ -z "\$l" ] || printf '%s\n' "\$l"; fi
+    done ;;
 esac
 EOF
-# busctl RECORDS what it was asked to do, and which session path. That is the
-# whole assertion: "it did not fail" would pass with the hint set on the wrong
-# session, which is precisely the shipped behaviour.
 cat > "$T/bin/busctl" <<EOF
 #!/bin/sh
 for _a in "\$@"; do printf '%s ' "\$_a"; done >> $T/busctl.log
@@ -84,7 +98,7 @@ _run() {   # <edge> [XDG_SESSION_ID]
   if [ -n "${2:-}" ]; then
     _out=$(XDG_SESSION_ID=$2 sh "$HOOK" "$1" 2>&1) || _rc=$?
   else
-    _out=$(env -u XDG_SESSION_ID sh "$HOOK" "$1" 2>&1) || _rc=$?
+    _out=$(sh "$HOOK" "$1" 2>&1) || _rc=$?
   fi
 }
 _hinted() { grep -c 'SetLockedHint' "$T/busctl.log" 2>/dev/null || true; }
@@ -92,68 +106,47 @@ _path_used() {
   sed -n 's/.*session\/_3\([0-9]*\).*/\1/p' "$T/busctl.log" | tail -1
 }
 
-# --- 1. THE BUG: no XDG_SESSION_ID must still find the SEATED session -------
-# This is the unlock edge as the locker unit's teardown runs it. Before the fix
-# the fallback picked session 2 and SetLockedHint failed.
-_run unlock
-[ "$_rc" = 0 ] || fail "with no XDG_SESSION_ID the hook exited $_rc: $_out
-The unlock edge runs from the locker unit's teardown, which has no session id,
-so this is the path that runs on every real unlock, and it picked logind's
-seatless 'manager' session because `loginctl` prints '-' for an empty seat and
-the old guard tested only for an empty field"
-[ "$(_path_used)" = 9 ] || fail "the hint was reported against session
-'$(_path_used)', not the seated session 9. Setting it on the wrong session
-leaves the real one stale while reporting success, which is the standard
-interface lying, exactly what this hook exists to prevent"
+_fixture yes
+VIGILANCE_LOCKER_UP=1; export VIGILANCE_LOCKER_UP
 
-# --- 2. ...and the value must follow the EDGE -------------------------------
+# --- the unlock edge, with no XDG_SESSION_ID (the locker unit's teardown) ----
+VIGILANCE_LOCKER_UP=0 _run unlock
+[ "$_rc" = 0 ] || fail "with no XDG_SESSION_ID the hook exited $_rc: $_out"
+[ "$(_path_used)" = 9 ] || fail "the hint was reported against session
+'$(_path_used)', not our seated Class=user session 9. Setting it on the
+wrong session leaves the real one stale while reporting success"
 grep -q 'SetLockedHint b false' "$T/busctl.log" \
   || fail "the unlock edge did not report false: $(cat "$T/busctl.log")"
+
+# --- the lock edge: true ONLY when the locker is proven up -------------------
 _run lock
 grep -q 'SetLockedHint b true' "$T/busctl.log" \
   || fail "the lock edge did not report true: $(cat "$T/busctl.log")"
+VIGILANCE_LOCKER_UP=0 _run lock
+[ "$(_hinted)" = 0 ] || fail "LockedHint was set true with NO locker up: the
+hint must be a fact (locker-up), not the act tier's intention"
+[ "$_rc" = 1 ] || fail "an unproven lock exited $_rc, not 1 (said, not hidden)"
 
-# --- 3. AN UNSEATED XDG_SESSION_ID IS NOT TRUSTED --------------------------
-# In a non-interactive ssh that variable names the SSH session (measured:
-# Id=2095 Seat= Type=tty Remote=yes). Trusting it sets the hint on a remote tty
-# and leaves the graphical session stale, while exiting 0.
+# --- XDG_SESSION_ID naming a session that is not ours to report --------------
 _run lock 2
-[ "$(_path_used)" = 9 ] || fail "XDG_SESSION_ID named the seatless session 2 and
-the hook believed it, reporting against session '$(_path_used)'. An ssh-driven
-crossing then updates the wrong session and calls it success"
-
-# --- 4. a seated XDG_SESSION_ID IS trusted, without a lookup ---------------
-# The common case. The assertion guards against "always ignore the variable",
-# which would pass every case above while adding a loginctl call to every edge.
+[ "$(_path_used)" = 9 ] || fail "XDG_SESSION_ID named the seatless manager
+session 2 and the hook believed it, reporting against '$(_path_used)'"
 _run lock 9
 [ "$(_path_used)" = 9 ] || fail "a seated XDG_SESSION_ID was not honoured"
 
-# --- 5. NO SEATED SESSION IS n/a, NOT A FAILURE ----------------------------
-# A headless server or an ssh-only context has nothing to report against. Exit 1
-# would raise hook-failed on every unlock of a machine where nothing is wrong,
-# and this path became reachable the moment the seat check started excluding the
-# manager session the old code settled for.
-cat > "$T/bin/loginctl" <<'EOF'
-#!/bin/sh
-case "$1" in
-  list-sessions) printf '2 1000 someone - 2088 manager - no -\n' ;;
-  show-session)  printf '\n' ;;
-esac
-EOF
-chmod +x "$T/bin/loginctl"
+# --- no session of ours: n/a, never a failure ---------------------------------
+_fixture no
 _run unlock
-[ "$_rc" = 78 ] || fail "with no seated session the hook exited $_rc, not 78.
-'I could not look' is not 'I looked and it is fine', and it is not a failure
-either: 1 here cries wolf on every headless box"
-[ "$(_hinted)" = 0 ] || fail "it set a hint despite having no session to set it
-against"
+[ "$_rc" = 78 ] || fail "with no session of ours the hook exited $_rc, not 78.
+'I could not look' is not a failure: 1 here cries wolf on every headless box"
+[ "$(_hinted)" = 0 ] || fail "it set a hint with no session to set it on"
 
-# --- 6. an edge that does not change locked-ness does nothing ---------------
+# --- edges that do not change locked-ness -------------------------------------
+_fixture yes
 for _e in sleep suspend wake resume; do
   _run "$_e"
   [ "$_rc" = 0 ] || fail "edge '$_e' exited $_rc; it should be a clean no-op"
   [ "$(_hinted)" = 0 ] || fail "edge '$_e' reported a locked-hint, and it does
 not change locked-ness"
 done
-
-pass
+pass "the runner's session, true only when proven, n/a without a session"

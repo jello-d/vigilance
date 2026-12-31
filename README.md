@@ -99,6 +99,8 @@ check enforces which invariant: `THEORY.md`.
                               idle off (null when the compositor cannot be
                               asked), keep-awake; as root, for seat0's active
                               graphical session, 78 for anything else
+    vigilant session          which logind session is ours: this uid's
+                              Class=user one (0 found, 1 none, 2 cannot tell)
 
 The verb set is closed and the **argument is the state**, so a new rung can
 never collide with a command name.
@@ -269,6 +271,16 @@ stays **outstanding** (`vigilant outstanding`, a ledger beside the log) until
 that same hook runs clean, and its `hook-failed` alert hands the sink
 `VIGILANCE_ALERT_RECHECK`, a command answering "still needed?" with grep's
 exits (0 yes, 1 no, 2 cannot tell).
+
+**Every session is its own.** Like any desktop's locker, vigilance runs as the
+session's user, for that session only: `vigilant session` names it (this uid's
+`Class=user` session, so an enclave or a greeter has none), and the listener
+(`vigilance-logind.service`, admitted per desktop by `desktop-gate`) holds a
+logind sleep delay inhibitor, locks and verifies before sleep, and restores
+after. A seated session its seat is not showing leaves the hardware (machine
+scope) to the one it is. `enforce` FAILs and restarts a listener whose
+inhibitor is missing; `report` names any user's session nothing guards. See
+`docs/session-scope.md`.
 
 Every crossing records **who asked**, as `cross lock: open -> lock src=idle`,
 which is what lets the log answer the question people actually bring to it: why

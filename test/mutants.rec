@@ -746,27 +746,102 @@ t block
 + true
 
 
-= logind-hint-accepts-a-dash-seat
+= logind-hint-sets-locked-unproven
 f libexec/hooks/logind-hint
 t logind-hint
--     $3 == u && $4 != "" && $4 != "-" { print $1; exit }')
-+     $3 == u && $4 != "" { print $1; exit }')
+-   if ! VIGILANCE_EDGE=lock VIGILANCE_KIND=verify \
++   if false && VIGILANCE_EDGE=lock VIGILANCE_KIND=verify \
 
-= logind-hint-trusts-an-unseated-session-id
-f libexec/hooks/logind-hint
-t logind-hint
-- _seated "$_sid" || _sid=
-+ true
-
-# TARGETS THE UNIQUE echo, NOT `exit 78`: that line appears TWICE in this hook
-# with identical indentation (the busctl-missing branch too) and the driver
-# replaces the FIRST match, so a record naming it would mutate the wrong branch,
-# change nothing the test exercises, and report SURVIVED about a covered guard.
 = logind-hint-fails-instead-of-declining
 f libexec/hooks/logind-hint
 t logind-hint
--   echo "logind-hint: no seated session for $(id -un); nothing to report" >&2
+-   echo "logind-hint: no session of $(id -un)'s to report against" >&2
 +   exit 1
+
+# docs/session-scope.md: which session is ours, and what follows from it.
+= session-any-uid-is-ours
+f bin/vigilant
+t session-scope
+-       | awk -v u="$_ss_uid" '$2 == u { print $1 }'); do
++       | awk -v u="$_ss_uid" '{ print $1 }'); do
+
+= session-any-class-is-ours
+f bin/vigilant
+t session-scope
+-     [ "$_ss_cl" = user ] || continue
++     :
+
+= inactive-session-drives-hardware
+f bin/vigilant
+t session-scope
+-       if ! _is_cross_kind "$_edge" && _session_inactive; then
++       if false; then
+
+= seatless-session-counts-as-inactive
+f bin/vigilant
+t session-scope
+-   [ -n "$SESS_SEAT" ] && [ "$SESS_ACTIVE" = no ]
++   [ "$SESS_ACTIVE" = no ]
+
+= sleep-guard-has-no-grace-pass
+f bin/vigilant
+t session-scope
+-   if [ ! -e "$_SG_MISS" ]; then
++   if false; then
+
+= sleep-guard-never-restarts
+f bin/vigilant
+t session-scope
+-   timeout -k 1 5 systemctl --user restart vigilance-logind.service \
++   timeout -k 1 5 true \
+
+= report-passes-an-unguarded-user
+f bin/vigilant
+t session-scope
+-       _r_bad "session $_rsi (uid $_rsid) holds NO sleep delay inhibitor:" \
++       _r_ok "session $_rsi (uid $_rsid) holds NO sleep delay inhibitor:" \
+
+= listener-answers-every-sessions-lock
+f libexec/triggers/logind-lock
+t session-scope
+-     "$_spath: org.freedesktop.login1.Session.Lock ()"*)
++     *"Session.Lock ()"*)
+
+= listener-ends-on-any-removal
+f libexec/triggers/logind-lock
+t session-scope
+-     *": org.freedesktop.login1.Manager.SessionRemoved ('$_sid',"*)
++     *SessionRemoved*)
+
+= listener-skips-the-verify-before-sleep
+f libexec/triggers/logind-lock
+t session-scope
+-     sh -c '"$VIGILANT" go lock atleast && "$VIGILANT" verify' >/dev/null \
++     sh -c '"$VIGILANT" go lock atleast' >/dev/null \
+
+= listener-hands-the-locker-its-hold
+f libexec/triggers/logind-lock
+t session-scope
+-       VIGILANCE_SOURCE=logind "$VIGILANT" go lock atleast 4>&- || true ;;
++       VIGILANCE_SOURCE=logind "$VIGILANT" go lock atleast || true ;;
+
+= listener-restarts-forever-on-na
+f libexec/triggers/logind-lock
+t session-scope
+-      exit 78 ;;
++      exit 1 ;;
+
+= listener-does-not-rearm-after-resume
+f libexec/triggers/logind-lock
+t session-scope
+-   _take
++   :
+
+= desktop-gate-ignores-case
+f libexec/triggers/desktop-gate
+t session-scope
+-     if [ "$_d" = "$_n" ]; then exit 0; fi
++     case $_d in [Ww]ayfire|sway) exit 0 ;; esac
 
 = status-prints-a-negative-elapsed-time
 f bin/vigilant

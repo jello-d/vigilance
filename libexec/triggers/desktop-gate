@@ -1,0 +1,48 @@
+#!/bin/sh
+# desktop-gate - ExecCondition for vigilance's in-session units: is this
+# session one of the desktops vigilance serves?
+#
+# The vanilla pattern (docs/session-scope.md): packages install globally and
+# each piece activates only in its own desktop, as XDG autostart's
+# OnlyShowIn= does. A GNOME or KDE session has its own locker, and gets none
+# of vigilance.
+#
+# XDG_CURRENT_DESKTOP is a colon-separated list (`ubuntu:GNOME`); any element
+# matching a listed name, exactly and case-sensitively, admits the session.
+# It reaches the user manager only when the compositor imports it, which is
+# why the units bind to graphical-session.target, not default.target.
+#
+# Exit 0 admits, 1 skips the unit (systemd reads 1-254 from an ExecCondition
+# as "condition failed", not a failure), 255 fails it: an unreadable shipped
+# list is a broken install, and must not read as "not my desktop".
+set -eu
+
+_self=$(readlink -f "$0")
+_list=${VIGILANCE_DESKTOPS:-/etc/vigilance/desktops}
+[ -e "$_list" ] || _list=$(dirname "$_self")/../../lib/session/desktops
+if [ ! -r "$_list" ]; then
+  echo "desktop-gate: cannot read the desktop list $_list" >&2
+  exit 255
+fi
+
+_cur=${XDG_CURRENT_DESKTOP:-}
+if [ -z "$_cur" ]; then
+  echo "desktop-gate: XDG_CURRENT_DESKTOP is not set in this manager; the" \
+    "compositor has not imported it, or this is no desktop session" >&2
+  exit 1
+fi
+
+_names=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "$_list")
+_IFS0=$IFS
+IFS=:
+for _d in $_cur; do
+  IFS=$_IFS0
+  for _n in $_names; do
+    if [ "$_d" = "$_n" ]; then exit 0; fi
+  done
+  IFS=:
+done
+IFS=$_IFS0
+echo "desktop-gate: '$_cur' is not a desktop vigilance serves" \
+  "(list: $_list)" >&2
+exit 1

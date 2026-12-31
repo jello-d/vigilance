@@ -89,7 +89,19 @@ _r_locker_up cmd_rescue cmd_report _rep_budget_secs
 _proc_pids _proc_running _proc_pid
 _unit_known _unit_state_ok _rep_unit_role
 _trig_blocked _screensaver_active _rep_coherence _overdue_rearm
-_idle_as_seat_user _kernel_log'
+_idle_as_seat_user _kernel_log
+_session_self _sleep_guard_held _sleep_delay_uids _rep_sleep_guard
+_enforce_sleep_guard'
+
+# _session_self IS THE SESSION RESOLVER, and VIGILANCE_SESSION (which
+# scenario_init sets) names its answer outright with every property unknown,
+# so nothing keyed on a property runs. _sleep_guard_held is reached only
+# from a resolved session with a KNOWN state, which the seam never gives.
+# _rep_sleep_guard and _sleep_delay_uids ask about other users only when
+# the seam is unset (it says so otherwise); session-scope.t drives all four
+# against fixtures on PATH. _enforce_sleep_guard WRITES (it restarts
+# vigilance-logind.service, the package's own unit by its fixed name) and,
+# like _sleep_guard_held, goes no further than _session_self under the seam.
 
 # _kernel_log reads this boot's kernel log through journalctl unless
 # VIGILANCE_KERNEL_LOG names a file, which scenario_init always sets, so the
