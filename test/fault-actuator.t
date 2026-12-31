@@ -208,7 +208,16 @@ $(logsince | tail -4)"
 # claim is the one that matters: a fresh finding reaches the alert tier.
 : > "$T/alerts"
 VIGILANCE_ALERT_COOLDOWN=0; export VIGILANCE_ALERT_COOLDOWN
-_recheck
+# BOUNDED RETRIES, not one pass: an idle dark rung is re-darkened in place,
+# and a repair whose verify lands inside the rival's 1s gap TOOK, honestly
+# (drift-repaired, no device named). The rival wins the next one. Seen once
+# in eight VM runs (2026-12-30).
+_n=0
+while [ "$_n" -lt 5 ]; do
+  _recheck
+  [ "$(_drifts)" -lt 1 ] || break
+  _n=$((_n + 1))
+done
 [ "$(_drifts)" -ge 1 ] || fail "with dedup off, a drift the log records reached
 no alert sink at all. The log keeps the record and the sinks tell the human;
 losing the second means the fault is only ever found by someone reading files.
