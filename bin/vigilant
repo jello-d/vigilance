@@ -902,8 +902,12 @@ _outstanding_add() {
     /*) ;;
     *) _sa_self=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/${0##*/} ;;
   esac
-  case "$_sa_self$LOG_FILE" in *"'"*) return 0 ;; esac
-  case "$HOOK_ROOT$MACHINE_HOOK_ROOT" in *"'"*) return 0 ;; esac
+  # A QUOTE OR A NEWLINE in a path cannot be carried: the sink stores the
+  # recheck as one line and runs it with `bash -c`. "Cannot tell" stands.
+  case "$_sa_self$LOG_FILE$HOOK_ROOT$MACHINE_HOOK_ROOT" in
+    *"'"*|*"
+"*) return 0 ;;
+  esac
   # EVERYTHING THE ANSWER DEPENDS ON IS PINNED: the ledger (by the log) and
   # both hook roots (an entry whose hook is unwired is not counted), since
   # the sink runs it later, from a timer, with none of this environment.

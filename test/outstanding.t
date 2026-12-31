@@ -142,10 +142,17 @@ _u=0; "$VIGILANT" outstanding bogus 2>/dev/null || _u=$?
 go open
 hook lock 50-bad 5
 go lock
-chmod 000 "$L"
-_outst
-chmod 755 "$L"
-[ "$SRC" = 2 ] || fail "an unreadable ledger said $SRC, want 2"
+# ROOT READS A MODE-000 DIRECTORY (the VM guest runs the suite as root), so
+# there the unreadable half is not checked, and the verdict says so.
+_unread="unreadable 2"
+if [ "$(id -u)" = 0 ]; then
+  _unread="unreadable unchecked (root)"
+else
+  chmod 000 "$L"
+  _outst
+  chmod 755 "$L"
+  [ "$SRC" = 2 ] || fail "an unreadable ledger said $SRC, want 2"
+fi
 "$VIGILANT" outstanding clear 2>/dev/null
 # unwritable: a FILE where the ledger directory belongs
 rmdir "$L"
@@ -157,4 +164,18 @@ grep -q '^hook-failed|lock hook 50-bad failed (rc=5)|exit 2$' "$T/alerts" \
   || fail "an unwritable ledger did not hand the sink 'exit 2':
 $(cat "$T/alerts")"
 
-pass "fail stays, n/a keeps, clean clears, tiers apart, unwired uncounted, 2s"
+# a path the stored one-line recheck cannot carry: a quote in the hook root
+rm -f "$L"
+_q="$T/it's"
+mkdir -p "$_q/lock.d" "$_q/alert.d"
+cp "$VIGILANCE_HOOK_ROOT/lock.d/50-bad" "$_q/lock.d/"
+cp "$VIGILANCE_HOOK_ROOT/alert.d/10-sink" "$_q/alert.d/"
+: > "$T/alerts"
+go open
+VIGILANCE_HOOK_ROOT=$_q go lock
+grep -q '^hook-failed|lock hook 50-bad failed (rc=5)|exit 2$' "$T/alerts" \
+  || fail "a quote in a pinned path did not hand the sink 'exit 2':
+$(cat "$T/alerts")"
+
+_m="fail stays, n/a keeps, clean clears, tiers apart, unwired uncounted"
+pass "$_m, $_unread, unwritable exit 2"

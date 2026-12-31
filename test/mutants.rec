@@ -1877,3 +1877,9 @@ f bin/vigilant
 t outstanding
 -        | grep -q "/${_ss_k#*@}\$"; then
 +        | true; then
+
+= a-quoted-path-is-carried-into-the-recheck
+f bin/vigilant
+t outstanding
+-     *"'"*|*"
++     *"@@never@@"*|*"
