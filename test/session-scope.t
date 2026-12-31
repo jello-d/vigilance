@@ -109,6 +109,20 @@ for _e in lock sleep; do
   printf '#!/bin/sh\necho "machine $1" >> %s/acts\n' "$T" > "$MH/$_e.d/10-rec"
   chmod +x "$UH/$_e.d/10-rec" "$MH/$_e.d/10-rec"
 done
+# SESSION HOOKS IN MACHINE SCOPE (the locker and its verifier) act for the
+# session, not the seat, so an inactive session still runs them: one named
+# like tackup's link (10-swaylock), one a link to a target named
+# systemd-locker. A machine-scope REPORT hook is not hardware either.
+printf '#!/bin/sh\necho "msession-name $1" >> %s/acts\n' "$T" \
+  > "$MH/lock.d/10-swaylock"
+mkdir -p "$T/plug" "$MH/lock.report.d"
+printf '#!/bin/sh\necho "msession-link $1" >> %s/acts\n' "$T" \
+  > "$T/plug/systemd-locker"
+ln -s "$T/plug/systemd-locker" "$MH/lock.d/30-provider"
+printf '#!/bin/sh\necho "mreport $1" >> %s/acts\n' "$T" \
+  > "$MH/lock.report.d/10-rep"
+chmod +x "$MH/lock.d/10-swaylock" "$T/plug/systemd-locker" \
+  "$MH/lock.report.d/10-rep"
 _cross() {   # crosses open -> sleep with fresh state; -> the acts log
   rm -rf "$T/rd"; mkdir -p "$T/rd"; : > "$T/acts"; : > "$T/al"
   VIGILANCE_RUN_DIR=$T/rd VIGILANCE_LOG=$T/al VIGILANCE_HOOK_ROOT=$UH \
@@ -123,6 +137,12 @@ grep -q '^user sleep' "$T/acts" \
 hardware (machine scope ran): $(tr '\n' ' ' < "$T/acts")"
 grep -q "machine-scope sleep hooks n/a: session 5 is not the seat's active" \
   "$T/al" || fail "the active-session rule skipped hardware without saying so"
+grep -q '^msession-name lock' "$T/acts" || fail "an inactive session did not
+run its machine-scope LOCKER (by link name): it must still lock itself"
+grep -q '^msession-link lock' "$T/acts" || fail "an inactive session did not
+run its machine-scope locker linked to systemd-locker"
+grep -q '^mreport lock' "$T/acts" || fail "an inactive session skipped a
+machine-scope REPORT hook; only act and verify tiers drive hardware"
 _reset; _sess 5 "$ME" user seat0 yes
 _cross
 grep -q '^machine sleep' "$T/acts" \
@@ -137,6 +157,20 @@ _reset; : > "$T/ls/fail"
 _cross
 grep -q '^machine sleep' "$T/acts" \
   || fail "'cannot tell' withheld the hardware; only a known-inactive may"
+
+# --- 2b. locker-up: n/a with no session of ours, never on cannot tell -------
+LU=$HERE/libexec/hooks/locker-up
+_lu() { VIGILANCE_KIND=verify VIGILANCE_LOCKER_UP=0 sh "$LU" lock \
+  >/dev/null 2>&1 && echo 0 || echo $?; }
+_reset; _sess 1 "$ME" greeter seat0 yes
+[ "$(_lu)" = 78 ] || fail "locker-up at a greeter (no session of ours) was not
+n/a; in machine scope it would fail every greeter edge"
+_reset; _sess 5 "$ME" user seat0 yes
+[ "$(_lu)" = 1 ] || fail "locker-up with a session of ours and no locker did
+not FAIL"
+_reset; : > "$T/ls/fail"
+[ "$(_lu)" = 1 ] || fail "locker-up on 'cannot tell' was not a failure;
+unproven is not locked"
 
 # --- 3. desktop-gate ----------------------------------------------------------
 _gate() { XDG_CURRENT_DESKTOP=$1 VIGILANCE_DESKTOPS=$HERE/lib/session/desktops \

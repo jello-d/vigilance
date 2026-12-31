@@ -456,11 +456,15 @@ exit 0 found, 1 none, 2 cannot tell. report, the active\-session rule,
 enforce's sleep guard, the logind listener and logind\-hint all ask this one
 resolver.
 .PP
-THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION. On a ladder edge, a
-session that is seated but not the one its seat shows runs its user\-scope
-hooks (the locker, mute) and leaves every machine\-scope hook n/a, said once
-per tier in the log, so two sessions never fight over a panel, DDC or a
-backlight. Anything less than known (no seat, cannot tell) runs the hardware
+THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION. On a ladder edge's act
+and verify tiers, a session that is seated but not the one its seat shows
+runs its user\-scope hooks and leaves every machine\-scope hook n/a, said
+once per tier in the log, so two sessions never fight over a panel, DDC or a
+backlight. The exceptions act for the SESSION, not the seat: the locker
+provider and
+.B locker\-up
+(the runner's SESSION_HOOKS) still run, so a session in the background still
+locks itself. Anything less than known (no seat, cannot tell) runs the hardware
 as before. Coming back to the foreground is a crossing
 .RB ( src=session\-active )
 whose verify repairs what the other session left.

@@ -837,6 +837,30 @@ t session-scope
 -   _take
 +   :
 
+= inactive-session-stops-locking
+f bin/vigilant
+t session-scope
+-         if ! _is_session_hook; then
++         if true; then
+
+= active-rule-skips-every-tier
+f bin/vigilant
+t session-scope
+-     :*"$MACHINE_HOOK_ROOT"/*|.verify:*"$MACHINE_HOOK_ROOT"/*)
++     *"$MACHINE_HOOK_ROOT"/*)
+
+= locker-up-fails-the-greeter
+f libexec/hooks/locker-up
+t session-scope
+-     if [ "$_lu_rc" = 1 ]; then
++     if false; then
+
+= locker-up-excuses-cannot-tell
+f libexec/hooks/locker-up
+t session-scope
+-     if [ "$_lu_rc" = 1 ]; then
++     if [ "$_lu_rc" != 0 ]; then
+
 = desktop-gate-ignores-case
 f libexec/triggers/desktop-gate
 t session-scope

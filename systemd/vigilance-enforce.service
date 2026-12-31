@@ -24,6 +24,10 @@
 # silently wedged idle timer was invisible to the entire suite.
 [Unit]
 Description=vigilance: supervise a declared edge deadline
+# NEVER FOR A SYSTEM-RANGE USER (the greeter, tackup's enclaves): placed
+# globally, it would otherwise run in their user managers too, where there
+# is no session of theirs to supervise (docs/session-scope.md).
+ConditionUser=!@system
 After=default.target
 
 [Service]

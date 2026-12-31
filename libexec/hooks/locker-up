@@ -25,11 +25,13 @@
 # nothing at all, by design, because bringing a locker up is the provider's job
 # and this must not become a second implementation of it.
 #
-# WIRE IT IN THE USER SCOPE, NEVER THE MACHINE SCOPE. A GREETER IS THE LOCKED
-# STATE: it starts at the `lock` rung with no user session to protect and no
-# swaylock anywhere, so a machine-scope copy of this would fail on every greeter
-# edge and teach its human to ignore the alert. Machine scope is for the
-# peripherals, which behave the same with nobody logged in; a locker does not.
+# EITHER SCOPE. A GREETER IS THE LOCKED STATE: it starts at the `lock` rung
+# with no user session to protect and no swaylock anywhere, so this once had
+# to stay out of machine scope or it failed on every greeter edge. It now
+# asks `vigilant session` on its failure path and is n/a (78) where there is
+# no session of ours, so machine scope serves every user's session and the
+# greeter alike (docs/session-scope.md). The runner lists it in
+# SESSION_HOOKS, so an inactive session still runs it.
 #
 # IT SOURCES hook_lib NOW, REVERSING A DELIBERATE DECISION whose reasoning was
 # sound and stopped being true. It used to need nothing from hook_lib, since it
@@ -115,6 +117,20 @@ _up() {
 
 if [ "$want" = up ]; then
   if ! _up; then
+    # NOTHING OF OURS TO LOCK: the greeter (Class=greeter), an enclave or a
+    # headless user has no session of its own, so "no locker" is n/a, not a
+    # failure. Asked only here, on the failure path, so a passing check
+    # costs nothing. Cannot tell is still a failure: unproven is not locked.
+    _lu_v=$(dirname "$_self")/../../bin/vigilant
+    [ -x "$_lu_v" ] || _lu_v=$(command -v vigilant 2>/dev/null || true)
+    _lu_rc=0
+    if [ -n "$_lu_v" ] && [ -x "$_lu_v" ]; then
+      "$_lu_v" session >/dev/null 2>&1 || _lu_rc=$?
+    fi
+    if [ "$_lu_rc" = 1 ]; then
+      echo "locker-up: at '$edge' there is no session of ours to lock" >&2
+      exit 78
+    fi
     echo "locker-up: at '$edge' the session must be LOCKED, but no locker is" \
       "running (unit $UNIT inactive and no $LOCKER process)" >&2
     exit 1

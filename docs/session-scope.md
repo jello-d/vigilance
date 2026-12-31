@@ -89,9 +89,13 @@ kind, and does the same.
    machine-scope hooks (panel power, DDC, backlights, kbd-rgb, the
    peripherals resume re-asserts) run only for the session logind reports
    `Active` on the seat; for an inactive one they are n/a, said in the log.
-   An inactive session still LOCKS and sets LockedHint (user scope), so two
-   sessions never fight over the hardware. A session becoming Active again
-   (a VT switch) triggers a full verify of its current rung, whose drift
+   An inactive session still LOCKS and sets LockedHint, so two sessions
+   never fight over the hardware. Act and verify tiers only; the locker
+   provider and `locker-up` act for the session, not the seat, and run in
+   either scope (the runner's SESSION_HOOKS), so lock.d can move to machine
+   scope without an inactive session losing its lock. A session becoming
+   Active again (a VT switch) triggers a full verify of its current rung,
+   whose drift
    repair re-asserts that session's hardware state.
 10. THE LISTENER ENDS WITH ITS SESSION. A killed compositor can skip
     stopping `graphical-session.target` (tackup's orphan check 7), so the

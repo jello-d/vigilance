@@ -1551,12 +1551,13 @@ _run_hooks() {   # edge from [suffix]
   # one call in the same place as the kind it travels with.
   _intent=$(_intent_of "$_edge")
   # MACHINE SCOPE IS THE HARDWARE, and an inactive session leaves it to the
-  # seat's foreground one (_session_inactive). Ladder edges only: the cross
-  # kinds' machine hooks (journal, idle counters) are not hardware. Asked
+  # seat's foreground one (_session_inactive). Ladder edges' ACT and VERIFY
+  # tiers only: the cross kinds' machine hooks (journal, idle counters) and
+  # a ladder edge's report, due and block tiers drive no hardware. Asked
   # only when a machine-scope hook is listed; said once per tier.
   _moff=
-  case $_list in
-    *"$MACHINE_HOOK_ROOT"/*)
+  case $_sfx:$_list in
+    :*"$MACHINE_HOOK_ROOT"/*|.verify:*"$MACHINE_HOOK_ROOT"/*)
       if ! _is_cross_kind "$_edge" && _session_inactive; then
         _moff=1
         _log "machine-scope $_edge$_sfx hooks n/a: session $SESS_ID is not" \
@@ -1567,9 +1568,11 @@ _run_hooks() {   # edge from [suffix]
     if [ -z "$_h" ]; then continue; fi
     if [ -n "$_moff" ]; then
       case $_h in "$MACHINE_HOOK_ROOT"/*)
-        HOOKS_NA=$((HOOKS_NA + 1))
-        HOOKS_NA_NAMES="$HOOKS_NA_NAMES ${_h##*/}"
-        continue ;;
+        if ! _is_session_hook; then
+          HOOKS_NA=$((HOOKS_NA + 1))
+          HOOKS_NA_NAMES="$HOOKS_NA_NAMES ${_h##*/}"
+          continue
+        fi ;;
       esac
     fi
     # IN-SHELL, not `basename`: this loop is the hottest path in the package
@@ -2972,6 +2975,27 @@ $(timeout -k 1 3 loginctl show-session "$SESS_ID" -p Seat -p Active -p State \
 EOF
   _SESS_RC=0
   return 0
+}
+
+# SESSION HOOKS IN MACHINE SCOPE act for the SESSION, not the seat: the
+# locker provider and its verifier. An inactive session still locks (item
+# 9), so these run for it while the seat's hardware is left alone. Matched
+# by the hook's resolved target, else its link name without the `NN-`
+# prefix (tackup wires lock.d/10-swaylock and *.verify.d/50-locker-up). The
+# ONE list: a machine-scope hook not on it is hardware.
+SESSION_HOOKS='systemd-locker swaylock locker-up'
+# Reads the caller's $_h: a hook path passed as an argument would read, to
+# hook-bounds.t, as a hook run without its bound.
+_is_session_hook() {
+  _ishp=$_h
+  _ish=$(readlink -f -- "$_ishp" 2>/dev/null) || _ish=$_ishp
+  _ish=${_ish##*/}
+  _isn=${_ishp##*/}
+  _isn=${_isn#[0-9][0-9]-}
+  case " $SESSION_HOOKS " in
+    *" $_ish "*|*" $_isn "*) return 0 ;;
+  esac
+  return 1
 }
 
 # THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION (docs/session-scope.md,
