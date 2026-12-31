@@ -17,7 +17,7 @@
 #
 # VENDOR overrides the command (a test seam); empty means "look on PATH".
 set -u
-_d=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+_d=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 _root=$_d
 while [ ! -f "$_root/vendored.list" ]; do
   [ "$_root" != / ] || { echo "FAIL vendored: no vendored.list above $_d"

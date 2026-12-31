@@ -41,7 +41,7 @@ shim_init() {   # <dir> <log>
                        return 2 ;; esac
   # An empty PATH would leave every stand-in searching the current directory.
   [ -n "${PATH:-}" ] || { echo "shim_init: PATH is empty" >&2; return 2; }
-  SHIM_DIR=$1 SHIM_LOG=$2 SHIM_ORIG_PATH=$PATH SHIM_ABSENT= _shim_set=
+  SHIM_DIR=$1 SHIM_LOG=$2 SHIM_ORIG_PATH=$PATH SHIM_ABSENT='' _shim_set=''
   mkdir -p "$SHIM_DIR/t"
 }
 
