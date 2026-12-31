@@ -43,9 +43,12 @@ kind, and does the same.
    (started after the compositor imports its environment; a `default.target`
    unit starts before `XDG_CURRENT_DESKTOP` arrives), plus an
    `ExecCondition` helper that reads the desktop name, so "not my desktop"
-   reads as skipped, not failed.
+   reads as skipped, not failed. `ConditionUser=!@system` on every unit
+   excludes system-range users (`_greetd`, and tackup's enclaves such as
+   `jello-titan`, uid 999), as tackup's audio units already do.
 3. THE DESKTOP LIST IS DATA. Default: the desktops vigilance has hooks for
-   (wayfire, sway, X11 XFCE), in one shipped file; a machine-scope file in
+   (wayfire, sway, X11 XFCE), in one shipped file, spelled exactly as
+   `XDG_CURRENT_DESKTOP` spells it (here `Wayfire`); a machine-scope file in
    `/etc/vigilance` overrides it (tackup declares it). claims.t ratchets the
    list against the desktops the tests cover.
 4. LOCK BEFORE SLEEP, BY A DELAY INHIBITOR. `vigilance-logind` holds a
@@ -57,30 +60,52 @@ kind, and does the same.
 5. RELEASE ON EVERY PATH, BOUNDED. Lock failing, verify failing, the bound
    (about 20s) expiring: FAIL in the log and an alert, then release. A
    killed listener's inhibitor dies with its process. The bound stays under
-   InhibitDelayMaxSec (30s on dragonfly today only via unattended-upgrades;
-   tackup declares a drop-in). A listener that never releases would stall
-   every suspend.
+   InhibitDelayMaxSec, which tackup sets explicitly (30s) in
+   `/etc/systemd/logind.conf.d`, so unattended-upgrades' copy is not the one
+   we depend on. A listener that never releases would stall every suspend.
 6. ITS OWN SESSION, ASKED NOT ASSUMED. The listener finds its session from
    the compositor's pid (`/proc/<pid>/sessionid`, then logind), never the
-   first graphical session. `Session.Lock` handling and `LockedHint` target
-   that session's object path. This also fixes a LATENT bug: `logind-lock`
-   today acts on every session's `Session.Lock` on the system bus.
+   first graphical session, and PROCEEDS ONLY IF that session is owned by
+   its own uid and is `Class=user`; anything else is n/a. An enclave
+   (tackup/severance) has its own user manager, its own
+   `graphical-session.target` and `XDG_CURRENT_DESKTOP=Wayfire`, and draws
+   in the owner's compositor, so without the uid check it would resolve to
+   the OWNER's session and lock it across the enclave wall. The unit
+   conditions (2) and tackup's `enclave-off` mask row are belts; the
+   listener does not rely on them. `Session.Lock` handling and `LockedHint`
+   target that session's object path. This also fixes a LATENT bug:
+   `logind-lock` today acts on every session's `Session.Lock` on the
+   system bus.
 7. LockedHint FROM A VERIFIED LOCK. Set by the `locker-up` verify, not the
-   act tier, so `loginctl`, other desktops and the coverage check (9) read
+   act tier, so `loginctl`, other desktops and the coverage check (11) read
    one honest fact.
 8. ONE GRAPHICAL SESSION PER USER, DECLARED. A user manager is per user, not
    per session, and `graphical-session.target` supports one graphical
    session per user (GNOME and KDE live with the same limit). A second
    graphical session of the same user is named in a FAIL, never silently
    missed.
-9. A MISSING LISTENER IS LOUD. Every `enforce` pass asks logind whether this
-   session holds vigilance's inhibitor (FAIL, alert "a suspend now would not
-   be locked", and restart the listener: the check can repair what it
-   reports). It also asks whether every graphical session on the seat holds
-   SOME sleep inhibitor and sets LockedHint on lock, so an unwired user is
-   flagged by any other user's vigilance. `Restart=always` on the unit;
-   logind-sleep-audit still catches a sleep with no lock record after
-   resume.
+9. HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION. The greeter's rule
+   ("darkens only while its session is in the foreground") becomes general:
+   machine-scope hooks (panel power, DDC, backlights, kbd-rgb, the
+   peripherals resume re-asserts) run only for the session logind reports
+   `Active` on the seat; for an inactive one they are n/a, said in the log.
+   An inactive session still LOCKS and sets LockedHint (user scope), so two
+   sessions never fight over the hardware. A session becoming Active again
+   (a VT switch) triggers a full verify of its current rung, whose drift
+   repair re-asserts that session's hardware state.
+10. THE LISTENER ENDS WITH ITS SESSION. A killed compositor can skip
+    stopping `graphical-session.target` (tackup's orphan check 7), so the
+    listener watches its session (logind `State`, `SessionRemoved`, or the
+    compositor pid) and releases its inhibitor and exits when it goes; it
+    never reacts on behalf of a dead session.
+11. A MISSING LISTENER IS LOUD. Every `enforce` pass asks logind whether this
+    session holds vigilance's inhibitor (FAIL, alert "a suspend now would not
+    be locked", and restart the listener: the check can repair what it
+    reports). It also asks whether every graphical session on the seat holds
+    SOME sleep inhibitor and sets LockedHint on lock, so an unwired user is
+    flagged by any other user's vigilance. `Restart=always` on the unit;
+    logind-sleep-audit still catches a sleep with no lock record after
+    resume.
 
 ### The greeter: its own machine-scope launcher, unchanged
 
@@ -90,10 +115,11 @@ tackup's `/etc/greetd/vigilance-greeter`, exec'd by every greeter sway config
 foreground, holds no sleep inhibitor (a greeter has nothing to lock). It
 stays as it is.
 
-The one line between the two: units in `/etc/systemd/user` also start for
+What keeps the two apart: units in `/etc/systemd/user` would also start for
 `_greetd`'s user manager, and the greeter runs sway, so it passes the
-desktop check. The in-session listener therefore reads its session's logind
-`Class` and exits n/a for `greeter`.
+desktop check. `ConditionUser=!@system` keeps the units out of `_greetd`,
+and the listener's own check (its session's uid and `Class=user`) makes it
+n/a for `greeter` even without that.
 
 ## Migration, never a gap
 
@@ -109,7 +135,8 @@ desktop check. The in-session listener therefore reads its session's logind
 ## Split
 
 - vigilance: the listener (inhibitor, PrepareForSleep both ways, session
-  scoping, the greeter-class exit), the ExecCondition helper and desktop
+  scoping by uid and Class, ending with its session), the active-session
+  rule for machine-scope hooks, the ExecCondition helper and desktop
   list, LockedHint from verify, the enforce checks, deleting the two units,
   the VM tests.
 - tackup: global placement and `--global enable`, `lock.d` at machine scope,
@@ -121,7 +148,13 @@ desktop check. The in-session listener therefore reads its session's logind
 The guest runs sway, wayfire and XFCE for real.
 
 - Two users, two sessions: both inhibitors held, both locked before sleep,
-  both `LockedHint=yes`.
+  both `LockedHint=yes`, and ONLY the active session's hardware hooks ran
+  (the inactive one's are n/a in its log).
+- An enclave-shaped user (system-range uid, its own user manager and
+  `graphical-session.target`, `XDG_CURRENT_DESKTOP` set, no logind
+  session): no listener, no inhibitor, the owner's session untouched.
+- The compositor killed without its target stopping: the listener
+  releases and exits.
 - A desktop not on the list: no listener, no inhibitor, and the coverage
   check does not count it as ours.
 - The greeter: no inhibitor; dark and wake still work.
