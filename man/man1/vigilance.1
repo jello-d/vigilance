@@ -33,6 +33,9 @@ vigilance \- edge framework for what a machine does when you step away
 .B idle
 .RB [ \-\-json ]
 .br
+.B vigilant outstanding
+.RI [ clear ]
+.br
 .B swayidle-mgr ", " idle-capture ", " lock-watch
 .SH DESCRIPTION
 vigilance is an edge framework. It owns a LADDER of states, the ordering and
@@ -414,6 +417,27 @@ reads as "no video playing"; and
 with its seconds left. It exits 78 when no idle clock answers. AS ROOT it
 answers for seat0's active graphical session by re\-running as that session's
 user; a greeter, a non\-graphical session or no session at all is 78.
+.PP
+.B "vigilant outstanding"
+lists the hook failures that are still true. A failing act or verify hook
+(the ones that raise a
+.B hook\-failed
+alert) is entered in a ledger beside the log, which survives a reboot, and
+leaves it only when the same hook in the same tier next exits 0: n/a or not
+due has not shown the fault gone. An entry whose hook is no longer wired is
+shown and not counted. The exit follows grep, the contract an alert sink's
+"still needed?" recheck uses: 0 something is outstanding, 1 nothing is, 2 the
+ledger cannot be read.
+.B clear
+empties the ledger, a human's acknowledgement. Each
+.B hook\-failed
+alert hands its sink
+.BR VIGILANCE_ALERT_RECHECK ,
+this command with the log and both hook roots pinned, so a flag the sink
+raised can clear itself once nothing is outstanding;
+.B "exit 2"
+when the entry could not be written, so the flag stays up rather than
+clearing falsely.
 .PP
 Only the
 .B lock
@@ -1455,6 +1479,11 @@ the alert kind, to an alert.d hook
 .TP
 .B VIGILANCE_ALERT_MSG
 the alert text, to an alert.d hook
+.TP
+.B VIGILANCE_ALERT_RECHECK
+a shell command answering "still needed?" (grep exits), to an alert.d hook;
+empty for a kind with no resolution. See
+.B "vigilant outstanding"
 .SS Probe overrides: these exist so a tier measures a FIXTURE
 .TP
 .B VIGILANCE_SYS_BACKLIGHT

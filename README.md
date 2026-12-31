@@ -263,7 +263,12 @@ so blocking it never kept anyone out. A block hook wired on `unlock`, `wake` or
 
 The log is built in and mechanism-free, because a supervisor that only records
 when an integrator wires something up is not a supervisor. Alerting a human is
-policy (a toast, a bar, an intervention flag), so that is a hook.
+policy (a toast, a bar, an intervention flag), so that is a hook. A flag
+that persists needs to know when to come down, so a failing act or verify hook
+stays **outstanding** (`vigilant outstanding`, a ledger beside the log) until
+that same hook runs clean, and its `hook-failed` alert hands the sink
+`VIGILANCE_ALERT_RECHECK`, a command answering "still needed?" with grep's
+exits (0 yes, 1 no, 2 cannot tell).
 
 Every crossing records **who asked**, as `cross lock: open -> lock src=idle`,
 which is what lets the log answer the question people actually bring to it: why

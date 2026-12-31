@@ -158,6 +158,12 @@ wishes are visible.
         fault-usermgr-hang.t (VM: the user manager frozen),
         fault-userbus.t (VM: it stopped), lock-race.t (a hung argv helper,
         a hung or absent manager, a hung systemd-run), hook-failure.t
+    40  a hook failure stays outstanding until that same hook, in that same
+        tier, runs clean; nothing else clears it but a human, and an alert
+        that can come down says how to ask (a recheck that pins what its
+        answer reads, and "cannot tell" when it cannot)
+        outstanding.t (n/a keeps it, tiers apart, unwired uncounted, the
+        recheck run with none of the caller's environment, both exit-2s)
 
 ### Why the idle reading has two ceilings and not one
 

@@ -28,6 +28,7 @@
 #   vigilant holder-go <id>   bring that holder's window into view
 #   vigilant idle [--json]    seconds idle, whether anything else holds it
 #                             up, keep-awake: facts for an integrator
+#   vigilant outstanding [clear]  hook failures still true (grep exits)
 #   vigilant enforce          the supervision loop, for a timer
 #   vigilant audit            did past events produce the edges they should?
 #
@@ -864,11 +865,115 @@ _alert() {   # kind message
     # so a notifier that hangs blocks the very edge whose failure raised it. A
     # broken toast must not be able to stop a lock.
     VIGILANCE_ALERT_KIND="$1" VIGILANCE_ALERT_MSG="$2" \
+      VIGILANCE_ALERT_RECHECK="${ALERT_RECHECK:-}" \
       $HOOK_TMO "$_ah" "$1" "$2" >/dev/null 2>&1 \
       || _log "  alert hook failed: $(basename "$_ah")"
   done <<EOF
 $_al
 EOF
+}
+
+# THE OUTSTANDING LEDGER: which hook failures are still TRUE. An alert says
+# something went wrong once; a flag a human sees should say it is STILL
+# wrong, and clear itself when it is not. With no answer to "still?", a
+# lock hook that timed out on 2026-12-29 (the cause long fixed, every lock
+# since clean) kept the desk's intervention flag up for two days.
+#
+# One file per failing hook, BESIDE THE LOG and not in RUN_DIR, because
+# RUN_DIR is a tmpfs: a failure is not shown fixed by a reboot. An entry is
+# written exactly where a hook-failed alert is raised and removed only when
+# the SAME hook in the SAME tier next exits 0. Not by n/a or not-due: a hook
+# with nothing to do has not shown that the failure is gone.
+OUTSTANDING_DIR=${LOG_FILE%/*}/vigilance-outstanding
+case "$LOG_FILE" in */*) ;; *) OUTSTANDING_DIR=./vigilance-outstanding ;; esac
+ALERT_RECHECK=   # set only around the alert it belongs to
+
+# _outstanding_add <key> <message>: enter a failure; sets ALERT_RECHECK, the
+# "still needed?" command an alert sink may store (intervention-required's
+# --recheck). An entry that cannot be written gets `exit 2` instead: "cannot
+# tell" keeps a flag up, where a missing entry would clear it falsely.
+_outstanding_add() {
+  ALERT_RECHECK="exit 2"
+  { mkdir -p "$OUTSTANDING_DIR" \
+      && printf '%s %s\n' "$(date +%s)" "$2" > "$OUTSTANDING_DIR/$1"; } \
+    2>/dev/null || return 0
+  _sa_self=$0
+  case "$_sa_self" in
+    /*) ;;
+    *) _sa_self=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/${0##*/} ;;
+  esac
+  case "$_sa_self$LOG_FILE" in *"'"*) return 0 ;; esac
+  case "$HOOK_ROOT$MACHINE_HOOK_ROOT" in *"'"*) return 0 ;; esac
+  # EVERYTHING THE ANSWER DEPENDS ON IS PINNED: the ledger (by the log) and
+  # both hook roots (an entry whose hook is unwired is not counted), since
+  # the sink runs it later, from a timer, with none of this environment.
+  ALERT_RECHECK="VIGILANCE_LOG='$LOG_FILE' VIGILANCE_HOOK_ROOT='$HOOK_ROOT'"
+  ALERT_RECHECK="$ALERT_RECHECK VIGILANCE_MACHINE_HOOKS='$MACHINE_HOOK_ROOT'"
+  ALERT_RECHECK="$ALERT_RECHECK '$_sa_self' outstanding"
+}
+
+# _outstanding_tier <key> -> "<edge> <suffix>" for _hooks_for; the key is
+# <edge><suffix>@<hook>, and no edge name holds a dot.
+_outstanding_tier() {
+  _st_t=${1%%@*}
+  case "$_st_t" in
+    *.*) printf '%s .%s' "${_st_t%%.*}" "${_st_t#*.}" ;;
+    *) printf '%s' "$_st_t" ;;
+  esac
+}
+
+# cmd_outstanding [clear]: grep semantics, the recheck contract. 0 something
+# is still outstanding (printed), 1 nothing is, 2 the ledger cannot be read.
+# An entry whose hook is no longer wired in its tier is shown and not counted:
+# nothing can run it clean again, and unwiring is a human's decision.
+cmd_outstanding() {
+  case "${1:-}" in
+    '') ;;
+    clear)
+      _sc_n=0
+      if [ -d "$OUTSTANDING_DIR" ]; then
+        for _sc_f in "$OUTSTANDING_DIR"/*@*; do
+          [ -f "$_sc_f" ] || continue
+          rm -f -- "$_sc_f" && _sc_n=$((_sc_n + 1))
+        done
+      fi
+      log "outstanding: $_sc_n entr(ies) cleared by hand"
+      return 0 ;;
+    *) echo "vigilant: 'outstanding' takes nothing or 'clear'" >&2; return 2 ;;
+  esac
+  if [ ! -e "$OUTSTANDING_DIR" ]; then
+    echo "nothing outstanding (no failure recorded in $OUTSTANDING_DIR)"
+    return 1
+  fi
+  if [ ! -d "$OUTSTANDING_DIR" ] || [ ! -r "$OUTSTANDING_DIR" ] \
+     || [ ! -x "$OUTSTANDING_DIR" ]; then
+    echo "vigilant: cannot read $OUTSTANDING_DIR" >&2
+    return 2
+  fi
+  _ss_n=0 _ss_gone=0
+  for _ss_f in "$OUTSTANDING_DIR"/*@*; do
+    [ -f "$_ss_f" ] || continue
+    _ss_k=${_ss_f##*/}
+    if ! IFS= read -r _ss_l < "$_ss_f"; then
+      echo "vigilant: cannot read $_ss_f" >&2
+      return 2
+    fi
+    _ss_at=${_ss_l%% *} _ss_m=${_ss_l#* }
+    _ss_when=$(date -d "@$_ss_at" '+%Y-%m-%d %H:%M:%S' 2>/dev/null) \
+      || _ss_when="(unknown time)"
+    # shellcheck disable=SC2046   # two words by construction
+    if _hooks_for $(_outstanding_tier "$_ss_k") \
+       | grep -q "/${_ss_k#*@}\$"; then
+      echo "OUTSTANDING since $_ss_when: $_ss_m"
+      _ss_n=$((_ss_n + 1))
+    else
+      echo "not counted (no longer wired) since $_ss_when: $_ss_m"
+      _ss_gone=$((_ss_gone + 1))
+    fi
+  done
+  if [ "$_ss_n" -gt 0 ]; then return 0; fi
+  echo "nothing outstanding ($_ss_gone no longer wired)"
+  return 1
 }
 
 # The edge crossed by moving between ADJACENT rungs.
@@ -1508,6 +1613,13 @@ _run_hooks() {   # edge from [suffix]
     fi
     if [ "$_hrc" -eq 0 ]; then
       HOOKS_CHECKED=$((HOOKS_CHECKED + 1))
+      # A CLEAN RUN RESOLVES a standing failure of this hook in this tier.
+      # A test builtin first: this is the hot loop perf.t measures.
+      if [ -e "$OUTSTANDING_DIR/$_edge$_sfx@${_h##*/}" ]; then
+        rm -f -- "$OUTSTANDING_DIR/$_edge$_sfx@${_h##*/}" 2>/dev/null \
+          && _log "RESOLVED: $_edge$_sfx hook ${_h##*/} ran clean;" \
+            "its failure is no longer outstanding"
+      fi
     fi
     if [ "$_hrc" -ne 0 ]; then
       # 124 is timeout(1) saying it fired; 137 is the -k SIGKILL after a hook
@@ -1534,8 +1646,10 @@ _run_hooks() {   # edge from [suffix]
       # train the human to ignore alerts.
       case "$_sfx" in
         .report) ;;
-        *) _alert hook-failed \
-             "$_edge$_sfx hook $(basename "$_h") failed (rc=$_hrc)" ;;
+        *) _hmsg="$_edge$_sfx hook ${_h##*/} failed (rc=$_hrc)"
+           _outstanding_add "$_edge$_sfx@${_h##*/}" "$_hmsg"
+           _alert hook-failed "$_hmsg"
+           ALERT_RECHECK= ;;
       esac
     fi
   done <<EOF
@@ -6796,7 +6910,7 @@ _U="usage: vigilant go <open|lock|sleep|suspend> [atleast|atmost]
                  | timer [reset]
                  | keep-awake [status|off|cycle|more|less|<duration>]
                  | holders [--json] | holder-go <source>:<token>
-                 | idle [--json]
+                 | idle [--json] | outstanding [clear]
        (the wiring audit is 'setup.sh check', not a verb here)"
 _sub=${1:-}
 if [ "$#" -gt 0 ]; then shift; fi
@@ -6838,6 +6952,7 @@ case "$_sub" in
   keep-awake) cmd_keep_awake "${1:-}" ;;
   holders) cmd_holders "${1:-}" ;;
   idle)    cmd_idle "${1:-}" ;;
+  outstanding) cmd_outstanding "${1:-}" ;;
   holder-go)
     if [ "$#" -lt 1 ]; then
       echo "vigilant: 'holder-go' needs <source>:<token>" >&2; exit 2

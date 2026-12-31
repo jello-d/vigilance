@@ -1847,3 +1847,33 @@ f bin/vigilant
 t relight
 -   _r_locker_up   # the evidence: our locker, by the probe coherence uses
 +   true
+
+= a-failed-hook-is-never-outstanding
+f bin/vigilant
+t outstanding
+-            _outstanding_add "$_edge$_sfx@${_h##*/}" "$_hmsg"
++            :
+
+= a-clean-run-never-resolves
+f bin/vigilant
+t outstanding
+-         rm -f -- "$OUTSTANDING_DIR/$_edge$_sfx@${_h##*/}" 2>/dev/null \
++         false \
+
+= the-recheck-reads-the-timers-hook-root
+f bin/vigilant
+t outstanding
+-   ALERT_RECHECK="VIGILANCE_LOG='$LOG_FILE' VIGILANCE_HOOK_ROOT='$HOOK_ROOT'"
++   ALERT_RECHECK="VIGILANCE_LOG='$LOG_FILE'"
+
+= an-unwritten-entry-hands-the-sink-no-recheck
+f bin/vigilant
+t outstanding
+-   ALERT_RECHECK="exit 2"
++   ALERT_RECHECK=
+
+= an-unwired-hook-still-counts
+f bin/vigilant
+t outstanding
+-        | grep -q "/${_ss_k#*@}\$"; then
++        | true; then
