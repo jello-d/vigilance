@@ -247,8 +247,8 @@ $_o" ;;
 esac
 
 # ONE OUTPUT LINE, and that is the runner's contract rather than brevity:
-# test/run reads the LAST line for the verdict, so an embedded newline buries it
-# and the run reports "NO VERDICT: exited 0 without reaching pass or skip".
+# test/run reads the last line beginning ok/skip/FAIL, and an embedded newline
+# split a verdict once (under the old runner, which read the very last line).
 # Second time in one sitting, the first being skip_now.
 #
 # THE DISTINCTION IS THE BACKSLASH, which is why several other tests wrap their

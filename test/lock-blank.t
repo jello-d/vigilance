@@ -401,8 +401,8 @@ BL_ROOT=$T/zerolight BLANK_POLICY=never
 _rc=0; _run sleep >/dev/null || _rc=$?
 [ "$_rc" = 78 ] || fail "VIGILANCE_LOCK_BLANK=never did not suppress the blank"
 
-# TEARDOWN MUST BE SILENT: it runs after `pass` would print, and test/run reads
-# the LAST line for the verdict, so one stray line turns a pass into NO VERDICT.
+# TEARDOWN MUST BE SILENT: it runs after `pass` would print, and test/run
+# takes the last line beginning ok/skip/FAIL, so a stray FAIL outranks a pass.
 # Hence it runs BEFORE the pass line rather than from a trap.
 _locker_stop
 # The verdict NAMES what went unchecked, so a gate that silently removed a

@@ -1205,7 +1205,7 @@ runcmd:
       # at that instant, which is a hang only if the elapsed time is near the
       # bound. Reading it the other way cost an investigation into a hang that
       # did not exist.
-      VIGILANCE_RUNNING_FILE=/root/running; export VIGILANCE_RUNNING_FILE
+      TEST_RUNNING_FILE=/root/running; export TEST_RUNNING_FILE
       _src=0
       _st=$(date +%s)
       echo "GUESTMARK: suite begin" > /dev/ttyS0 2>/dev/null || true

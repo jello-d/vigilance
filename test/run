@@ -1,139 +1,299 @@
 #!/bin/sh
-# test/run - run every vigilance shell test (test/*.t) and report. Non-zero if
-# any fails. POSIX sh, no dependency beyond a shell and the repo checkout.
+# SPDX-License-Identifier: Apache-2.0
+# test/run - every test/*.t, and a VERDICT from each, or the run fails.
 #
-# This is the STUB substrate. It provides no systemd, no logind, no suspend and
-# no hardware, and it does NOT pretend otherwise: a scenario declaring
-# `require systemd` skips here and runs for real under test/vm/run. A stubbed
-# `systemctl` would lie, and a lying stub is exactly how modules/tests/lock
-# stayed green while ~/bin/panel-power did not exist.
+# A canonical from agent-tools (lib/test/run), vendored as test/run: change it
+# there and re-vendor, never in place (`vendor check` says which). What differs
+# per repo is DATA, in test/run.conf.
 #
-# SKIPS ARE COUNTED AND PRINTED. A green run that silently omitted half the
-# suite is the same false confidence that let lock-watch sit dead for 74,309
-# restarts, so the summary always states what was not covered here.
-set -eu
-_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# THE WHOLE SUITE RUNS IN THE JAIL (test/jail): no host process, socket,
-# runtime dir or home is reachable from a test. The VM tier passes straight
-# through; TEST_HOST_REASON=<why> is the only way out on a desk.
-[ -n "${TEST_JAILED:-}" ] || exec "$_dir/jail" sh "$_dir/run" "$@"
+# WHY IT EXISTS: a test that dies early under `set -e` (an unguarded
+# `x=$(cmd)`, a `set -u` miss, a parse error) exits having printed nothing,
+# and 13 of the fleet's 18 hand-rolled runners counted that as a PASS
+# (measured 2026-12-31: a test printing nothing and exiting 0 went unnoticed;
+# one runner printed "1 failed" and exited 0). Eleven such deaths are in the
+# history of six repos. So the rule, applied to every test:
+#
+#   PASS  exit 0, and the LAST verdict line is `ok ...` or `skip ...`
+#   FAIL  anything else, each with its reason: a non-zero exit, a FAIL
+#         verdict, NO verdict at all, or an `ok` contradicted by the exit
+#
+# A VERDICT LINE BEGINS with the word (`ok`, `skip`/`SKIP`, `FAIL`) followed by
+# a space, a colon or the end of the line. Anchored, because three runners
+# matched `*ok*` anywhere, and "token" or "broken" then read as a verdict.
+# A test that left NO verdict is re-run under `sh -x`, serially, and the tail
+# of the trace names the command that died (mux 6b043b7's idea): that is
+# where the investigation starts, and on a box someone else owns it is all
+# there is.
+#
+#     sh test/run [-j N] [-t] [NAME...]
+#
+# -j N lanes (default 1, or `jobs` in run.conf); -t times each test; a NAME
+# runs only the tests whose name contains it, and a NAME matching nothing is
+# an error, never an empty green run. Exit: 0 all passed, 1 any failed or no
+# test ran, 2 usage or a bad run.conf.
+#
+# test/run.conf, one directive per line, `#` comments:
+#   name PKG        the package named in the summary (default: the root's
+#                   directory name)
+#   jobs N          default lanes
+#   timing          as if -t were always given
+#   retrace off     no `sh -x` re-run (a test with side effects outside $T)
+#   nojail REASON   run without a jail, saying why (else a missing jail FAILS)
+#   note TEXT       printed every run, before the summary (what this suite
+#                   does NOT cover); repeatable, one line each
+#
+# TEST_RUNNING_FILE=PATH, when set, holds the name of the test running (the
+# latest started, in lanes) and is emptied when the run ends: a caller that
+# bounds the run reads it after a hang. The jail clears the environment, so
+# a jailed run needs `keep TEST_RUNNING_FILE` and a path both sides see.
+set -u
+_me=test/run
+_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+_root=$(CDPATH='' cd -- "$_dir/.." && pwd)
+_die() { printf '%s: %s\n' "$_me" "$*" >&2; exit 2; }
 
-# The capabilities this substrate can honour. test/vm/run sets a longer list.
-#
-# `unprivileged` is the one capability this tier has and the VM does NOT: the
-# guest runs as root, and root ignores permission bits entirely, so an assertion
-# about a file being unwritable cannot hold there. It is declared rather than
-# worked around, because the alternative is a silent `[ "$(id -u)" != 0 ]` guard
-# inside a scenario, and a skip nobody sees is how coverage gets overstated.
-SCENARIO_CAPS=${SCENARIO_CAPS:-}
-[ "$(id -u)" = 0 ] || SCENARIO_CAPS="$SCENARIO_CAPS unprivileged"
-export SCENARIO_CAPS
+# --- run.conf -------------------------------------------------------------
+# A FUNCTION, because `set --` splits each line and a function's positional
+# parameters are its own: at top level it would eat the arguments that the
+# jail re-exec below forwards.
+_name=${_root##*/} _jobs=1 _time='' _retrace=1 _nojail='' _notes=''
+_conf() {
+  [ -f "$_dir/run.conf" ] || return 0
+  _ln=0
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    _ln=$((_ln + 1))
+    set -f
+    # shellcheck disable=SC2086  # the split IS the parse
+    set -- $_l
+    set +f
+    case ${1:-#} in
+    '#'*) ;;
+    name) [ $# = 2 ] || _die "run.conf:$_ln: name wants one word"
+      _name=$2 ;;
+    jobs) [ $# = 2 ] || _die "run.conf:$_ln: jobs wants a number"
+      _jobs=$2 ;;
+    timing) _time=1 ;;
+    retrace) [ "${2:-}" = off ] || _die "run.conf:$_ln: retrace takes off"
+      _retrace= ;;
+    nojail) [ $# -ge 2 ] || _die "run.conf:$_ln: nojail wants a REASON"
+      shift; _nojail=$* ;;
+    note) [ $# -ge 2 ] || _die "run.conf:$_ln: note wants TEXT"
+      shift; _notes="${_notes}note: $*
+" ;;
+    *) _die "run.conf:$_ln: unknown directive: $1" ;;
+    esac
+  done < "$_dir/run.conf"
+}
+_conf
 
-_rc=0
-_pass=0
-_skip=0
-_need=""
-# AN OPTIONAL FILTER, matched against the test's basename. A fault-injection
-# loop wants ONE scenario, not fifty-three, and in the VM the suite is most of
-# the wall clock. It is a SUBSTRING match rather than a glob so `sh test/run
-# lock` picks up every lock scenario.
-#
-# A FILTER THAT MATCHES NOTHING IS AN ERROR, not an empty pass. Otherwise a
-# typo reports "0 passed" in green, which is the reach-no-verdict failure this
-# runner already refuses one layer down.
-_only=${1:-}
-_seen=0
+# --- the jail -------------------------------------------------------------
+# THE WHOLE RUN IN ONE JAIL; TEST_JAILED says the decision is made. A repo
+# carrying no jail FAILS rather than silently running on the host, unless
+# run.conf says why it cannot (and the reason is printed every run).
+if [ -z "${TEST_JAILED:-}" ]; then
+  for _j in "$_dir/jail" "$_root/lib/test/jail"; do
+    [ -f "$_j" ] && exec sh "$_j" sh "$_dir/run" "$@"
+  done
+  [ -n "$_nojail" ] || _die "no jail (test/jail): vendor agent-tools'
+  lib/test/jail, or declare \`nojail REASON\` in test/run.conf"
+  [ "${1:-}" = --one ] || printf 'note: running WITHOUT a jail: %s\n' \
+    "$_nojail"
+fi
+
+# --- one test: the unit both a serial and a parallel run are made of ------
+# One output and one rc file per test, so either run is classified by the same
+# code, in the same (alphabetical) order. stdin is /dev/null: a test reading
+# the terminal hangs a run nobody is watching.
+_now() {
+  _s=$(date +%s%N 2>/dev/null)
+  case $_s in *[!0-9]*|'') _s=$(date +%s)000000000 ;; esac
+  echo "$_s"
+}
+_one() {   # <name>
+  # THE BREADCRUMB: a caller bounding the run (a VM tier under `timeout`)
+  # reads which test it was in. Lanes: the most recently started.
+  [ -z "${TEST_RUNNING_FILE:-}" ] || printf '%s\n' "$1" >"$TEST_RUNNING_FILE"
+  _a=$(_now)
+  sh "$_dir/$1.t" >"$_od/$1.out" 2>&1 </dev/null && _r=0 || _r=$?
+  printf '%s %s\n' "$_r" $(( ($(_now) - _a) / 1000000 )) >"$_od/$1.rc"
+}
+# `--one SCRATCH NAME` is how a parallel lane runs a test: internal.
+if [ "${1:-}" = --one ]; then
+  [ $# = 3 ] && [ -d "$2" ] || _die "--one wants SCRATCH NAME"
+  _od=$2; _one "$3"; exit 0
+fi
+
+# --- arguments ------------------------------------------------------------
+_usage='usage: sh test/run [-j N] [-t] [NAME...]'
+_want=
+while [ $# -gt 0 ]; do
+  case $1 in
+  -j) [ $# -ge 2 ] || _die "-j wants a number"; shift; _jobs=$1 ;;
+  -j*) _jobs=${1#-j} ;;
+  -t) _time=1 ;;
+  -h|--help) echo "$_usage"; exit 0 ;;
+  -*) _die "unknown option: $1" ;;
+  *) _want="$_want $1" ;;
+  esac
+  shift
+done
+case $_jobs in ''|0*|*[!0-9]*) _die "-j wants a number >= 1: [$_jobs]" ;; esac
+
+# --- which tests ----------------------------------------------------------
+_names=
 for _t in "$_dir"/*.t; do
   [ -f "$_t" ] || continue
-  if [ -n "$_only" ]; then
-    case "$(basename "$_t" .t)" in *"$_only"*) ;; *) continue ;; esac
+  _n=${_t##*/}; _n=${_n%.t}
+  if [ -n "$_want" ]; then
+    _hit=
+    for _w in $_want; do case $_n in *"$_w"*) _hit=1 ;; esac; done
+    [ -n "$_hit" ] || continue
   fi
-  _seen=$((_seen + 1))
-  # The test's OWN status, kept apart from the run's, because "failed" and
-  # "reached no verdict" are different findings and only one of them is news. A
-  # failing test already says so in its own words; reporting it as verdictless
-  # too buries the message it printed under a second, wronger one.
-  _trc=0
-  # A BREADCRUMB, because the capture below is what makes a HANG invisible. A
-  # test's output is held until it finishes, so one that never finishes prints
-  # nothing at all and the runner never says which it was. On a substrate whose
-  # whole log is dumped at the end (the VM) that leaves a hang with literally no
-  # evidence, which has cost two investigations: the lid cell was set aside as
-  # "cause unknown" and the clock cell after it. Written only when a caller asks
-  # for it, so a desk run (where output streams live and the last `ok` already
-  # says where you are) is unchanged and two concurrent suites cannot collide.
-  [ -z "${VIGILANCE_RUNNING_FILE:-}" ] \
-    || printf '%s\n' "$(basename "$_t")" > "$VIGILANCE_RUNNING_FILE" \
-    || true
-  _out=$(sh "$_t" 2>&1) || _trc=$?
-  [ "$_trc" -eq 0 ] || _rc=1
-  printf '%s\n' "$_out"
-  # Match the LAST line, not the first: a test may emit tool noise ahead of its
-  # verdict (rtcwake chatters on stderr during the real suspend scenario), and
-  # matching the head silently undercounted it. An undercount is precisely the
-  # false confidence this summary exists to prevent.
-  case "$(printf '%s\n' "$_out" | tail -n 1)" in
-    skip\ *)
-      _skip=$((_skip + 1))
-      _n=${_out#*(needs }; _n=${_n%)*}
-      case " $_need " in *" $_n "*) ;; *) _need="$_need $_n" ;; esac ;;
-    ok\ *) _pass=$((_pass + 1)) ;;
-    # NEITHER IS A FAILURE, and this was a real hole. A test that exits 0
-    # without reaching `pass` is counted as neither passed nor skipped, so the
-    # suite goes on to report success and the ONLY trace is the total silently
-    # dropping by one, which nobody reads as a regression.
-    #
-    # Found by causing it: a mangled heredoc delimiter swallowed the rest of a
-    # test file, so everything after it (including `pass`) was heredoc content.
-    # The file exited 0, printed nothing, and the run stayed green. A test that
-    # has stopped testing must be as loud as a test that fails, because it is
-    # the same thing wearing a quieter hat.
-    *)
-      if [ "$_trc" -eq 0 ]; then
-        _rc=1
-        printf '%s: NO VERDICT: exited 0 without reaching pass or skip\n' \
-          "$(basename "$_t")"
-        printf '  A truncated or silently-aborted test is not a passing one.\n'
-      elif [ -z "$_out" ]; then
-        # A FAILING TEST THAT PRINTED NOTHING MUST STILL BE NAMED. `fail` writes
-        # a message, so this is the OTHER silent abort: a bare `set -e` exit,
-        # classically an unguarded `_x=$(vigilant report)` on a substrate where
-        # report legitimately exits non-zero for an unrelated section. The run
-        # then said "vigilance tests FAILED" with no test named and no output at
-        # all: one blank line in a 68-line log, and finding which file it
-        # was cost an investigation. The runner knows the name; it just never
-        # said it.
-        printf '%s: FAILED with NO OUTPUT (rc=%s)\n' "$(basename "$_t")" "$_trc"
-        printf '  A `set -e` abort before anything printed. The usual\n'
-        printf '  cause is an unguarded capture of a command that fails here.\n'
-      elif ! printf '%s\n' "$_out" | grep -q '^FAIL '; then
-        # AND ONE THAT PRINTED SOMETHING, BUT NOT ITS NAME. A test killed by
-        # a signal (a hang someone stopped, a `timeout`) leaves only tool
-        # noise: "Terminated", an rm complaining about its scratch dir. None
-        # of that says which file it was, and the summary then reads FAILED
-        # with every named line an `ok`. perf.t vanished from a run exactly so.
-        printf '%s: FAILED without a verdict (rc=%s)\n' \
-          "$(basename "$_t")" "$_trc"
-        printf '  It ended without `fail`: a signal, a hang stopped by hand,\n'
-        printf '  or a `set -e` abort after its first output.\n'
-      fi ;;
+  _names="$_names $_n"
+done
+for _w in $_want; do
+  case " $_names " in *"$_w"*) ;; *) _die "no test matches: $_w" ;; esac
+done
+if [ -z "$_names" ]; then
+  printf 'FAIL %s: no test/*.t ran, so nothing was checked\n' "$_name"
+  exit 1
+fi
+
+# --- a scratch dir, checked before the trap is armed ----------------------
+# The literal is baked in when arming (house rule): an empty value at FIRE
+# time would make this `rm -rf` of the cwd.
+_od=$(mktemp -d "${TMPDIR:-/tmp}/test-run.XXXXXX") || _od=
+case $_od in
+/*/test-run.*) [ -d "$_od" ] || _die "scratch [$_od] is not a directory" ;;
+*) _die "unusable scratch path: [$_od]" ;;
+esac
+_ODQ="'$_od'"
+# shellcheck disable=SC2064  # EXPANDING NOW IS THE POINT: see above.
+trap "rm -rf $_ODQ" EXIT
+
+# --- a signal ENDS the run, and says what it ended ------------------------
+# The cleanup was once armed on INT TERM HUP as well, where it removed the
+# scratch dir and RETURNED: the run then classified a deleted directory, so
+# under `timeout` every finished test read as lost and the hung one was
+# never named (vigilance, 2026-12-31). Now a signal prints what finished,
+# names what was running with its output so far, and exits 128+signo; EXIT
+# alone cleans up. A test is RUNNING when its output file exists and its rc
+# file does not, which holds for a serial run and for lanes alike.
+_streamed=''
+# shellcheck disable=SC2329  # invoked by the traps below
+_sig() {   # <SIG> <exit code>
+  trap '' INT TERM HUP
+  _sn=$1 _sc=$2 _fin=0 _run='' _wait=''
+  # The finished first, then each running test under its own header, so no
+  # finished output can read as a running test's.
+  for _n in $_names; do
+    if [ -f "$_od/$_n.rc" ]; then
+      _fin=$((_fin + 1))
+      [ -n "$_streamed" ] || cat "$_od/$_n.out" 2>/dev/null
+    elif [ -f "$_od/$_n.out" ]; then
+      _run="$_run $_n"
+    else
+      _wait="$_wait $_n"
+    fi
+  done
+  for _n in $_run; do
+    printf '\n--- %s was RUNNING; its output so far:\n' "$_n"
+    cat "$_od/$_n.out" 2>/dev/null
+  done
+  # shellcheck disable=SC2086  # the split IS the count
+  set -- $_names
+  printf 'INTERRUPTED %s by SIG%s while running:%s (%d of %d finished;' \
+    "$_name" "$_sn" "${_run:- nothing}" "$_fin" "$#"
+  printf ' not started:%s)\n' "${_wait:- none}"
+  exit "$_sc"
+}
+trap '_sig INT 130' INT
+trap '_sig TERM 143' TERM
+trap '_sig HUP 129' HUP
+
+# --- run them -------------------------------------------------------------
+# `xargs -P` is not POSIX: proven by USING it, and a box without it runs
+# serially (said), rather than not at all.
+if [ "$_jobs" -gt 1 ] && ! printf 'x\n' | xargs -P 2 -I{} true 2>/dev/null
+then
+  printf 'note: xargs -P is missing; running serially\n'
+  _jobs=1
+fi
+if [ "$_jobs" -gt 1 ]; then
+  # shellcheck disable=SC2086  # the split IS the list, one name per lane
+  printf '%s\n' $_names \
+    | xargs -P "$_jobs" -I{} sh "$_dir/run" --one "$_od" {}
+else
+  # SERIAL OUTPUT STREAMS, each test's as it finishes, so a run watched at a
+  # desk shows where it is; lanes print at the end, in the same order.
+  _streamed=1
+  for _n in $_names; do
+    _one "$_n"
+    cat "$_od/$_n.out" 2>/dev/null
+    [ -z "$_time" ] || { read -r _r _ms 2>/dev/null < "$_od/$_n.rc"
+      printf '  (%s: %d.%03ds)\n' "$_n" $((_ms / 1000)) $((_ms % 1000)); }
+  done
+fi
+[ -z "${TEST_RUNNING_FILE:-}" ] || : >"$TEST_RUNNING_FILE"
+
+# --- classify, in order ---------------------------------------------------
+_ok=0 _skip=0 _bad='' _quiet='' _slow=
+for _n in $_names; do
+  [ -n "$_streamed" ] || cat "$_od/$_n.out" 2>/dev/null
+  read -r _r _ms 2>/dev/null < "$_od/$_n.rc" || { _r=lost; _ms=0; }
+  [ -n "$_streamed" ] || [ -z "$_time" ] || printf '  (%s: %d.%03ds)\n' \
+    "$_n" $((_ms / 1000)) $((_ms % 1000))
+  _slow="$_slow$_ms $_n
+"
+  _v=$(grep -E '^(ok|skip|SKIP|FAIL)([ :]|$)' "$_od/$_n.out" | tail -1)
+  case $_r:$_v in
+  0:ok*) _ok=$((_ok + 1)) ;;
+  0:skip*|0:SKIP*) _skip=$((_skip + 1)) ;;
+  0:FAIL*) _bad="$_bad$_n: exited 0 but its verdict is FAIL
+" ;;
+  0:) _bad="$_bad$_n: exited 0 WITHOUT a verdict (no ok/skip/FAIL line)
+"; _quiet="$_quiet $_n" ;;
+  lost:*) _bad="$_bad$_n: left no exit status (the runner lost it)
+" ;;
+  *:ok*|*:skip*|*:SKIP*) _bad="$_bad$_n: printed '${_v%%[ :]*}' but exited $_r
+" ;;
+  *:FAIL*) _bad="$_bad$_n: FAILED (exit $_r)
+" ;;
+  *) _bad="$_bad$_n: exited $_r WITHOUT a verdict
+"; _quiet="$_quiet $_n" ;;
   esac
 done
 
-if [ -n "$_only" ] && [ "$_seen" = 0 ]; then
-  echo "no test matches '$_only': a filter that selects nothing is a typo,"
-  echo "not a clean run."
-  exit 1
+# --- where the quiet ones died --------------------------------------------
+# ONLY ON THE FAILURE PATH, so a green run pays nothing, and SERIAL, since a
+# silent death is exactly where contention is a suspect.
+if [ -n "$_quiet" ] && [ -n "$_retrace" ]; then
+  for _n in $_quiet; do
+    printf '\n--- %s died without a verdict; last 15 lines of sh -x:\n' "$_n"
+    sh -x "$_dir/$_n.t" >"$_od/$_n.x" 2>&1 </dev/null
+    tail -15 "$_od/$_n.x"
+  done
+  # shellcheck disable=SC2016  # the backticks and $(...) are the text
+  printf '\nThe usual cause is `set -e` plus an unguarded $(...) or a\n'
+  printf 'false test left of &&: the trace above ends at the command.\n'
+fi
+if [ -n "$_time" ]; then
+  printf 'slowest:'
+  printf '%s' "$_slow" | sort -rn | head -3 | while read -r _ms _n; do
+    printf ' %s %d.%03ds' "$_n" $((_ms / 1000)) $((_ms % 1000))
+  done
+  echo
 fi
 
-if [ "$_rc" -ne 0 ]; then
-  echo "vigilance tests FAILED"
-  exit 1
+# --- the verdict, LAST, where `| tail -1` sees it -------------------------
+printf '%s' "$_notes"
+# shellcheck disable=SC2086  # the split IS the count
+set -- $_names
+if [ -z "$_bad" ]; then
+  printf 'all %s tests passed (%d ok, %d skipped)\n' "$_name" "$_ok" "$_skip"
+  exit 0
 fi
-if [ "$_skip" -gt 0 ]; then
-  printf '%d passed, %d skipped here (need:%s); run test/vm/run for those\n' \
-    "$_pass" "$_skip" "$_need"
-else
-  printf 'all vigilance tests passed (%d)\n' "$_pass"
-fi
-exit 0
+printf '\n%s' "$_bad"
+printf 'FAIL %s: %d of %d tests failed (%d ok, %d skipped)\n' "$_name" \
+  "$(printf '%s' "$_bad" | grep -c .)" "$#" "$_ok" "$_skip"
+exit 1

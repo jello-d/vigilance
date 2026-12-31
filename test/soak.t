@@ -139,7 +139,7 @@ rm -f "$VIGILANCE_HOOK_ROOT/lock.d/90-broken"
   || fail "after $(( _n1 + _n2 * 2 )) crossings the ladder could not lock"
 expect_depth lock
 
-# ONE LINE, because test/run reads the verdict from the LAST line: a wrapped
-# `pass` message reported NO VERDICT for a file whose every assertion had held.
+# ONE LINE. test/run reads the verdict from the last line beginning ok, skip
+# or FAIL; a wrapped message's tail is a line any later output can outrank.
 _tot=$(( _n1 + _n2 * 2 ))
 pass "$_tot crossings, state flat at $_f2 files, $_notified alerts, $_keys key"

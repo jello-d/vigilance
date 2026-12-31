@@ -264,10 +264,10 @@ await() {
 locker_up() { pgrep -x swaylock >/dev/null 2>&1; }
 
 # SILENT, UNCONDITIONALLY. This runs from the EXIT trap, i.e. AFTER `pass` has
-# printed, and test/run matches the LAST line of a test's output to decide its
-# verdict. So a single stray line from cleanup turns a passing test into "NO
-# VERDICT": observed, under `set -x`, where the trace alone was enough. Any
-# teardown that can speak is a teardown that can invalidate a result.
+# printed, and test/run takes the last line beginning ok/skip/FAIL as the
+# verdict. A stray line from cleanup once turned a pass into "NO VERDICT"
+# (observed under `set -x`, under the old last-line runner). Any teardown that
+# can speak is a teardown that can invalidate a result.
 session_done() { _session_done_quiet >/dev/null 2>&1 || true; }
 
 _session_done_quiet() {

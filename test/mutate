@@ -60,14 +60,6 @@ _T_LITERAL="'$T'"
 trap "rm -rf $_T_LITERAL" EXIT
 trap "rm -rf $_T_LITERAL; exit 143" INT HUP TERM
 
-# THE SAME CAPABILITIES test/run GRANTS. Without them a capability-gated test
-# SKIPS and exits 0 under this driver, so every mutation naming one is
-# unkillable and reports SURVIVED for a harness reason rather than a real gap.
-# Found by a guard that is genuinely covered being reported as uncovered.
-SCENARIO_CAPS=${SCENARIO_CAPS:-}
-[ "$(id -u)" = 0 ] || SCENARIO_CAPS="$SCENARIO_CAPS unprivileged"
-export SCENARIO_CAPS
-
 PASS=0; FAIL=0; ERR=0
 
 _parses() {   # file -> 0 if it still parses under ITS OWN shell
