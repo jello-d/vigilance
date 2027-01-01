@@ -37,7 +37,9 @@ runtime cmd brightnessctl brightnessctl
 # screen-dark (the dark verifier) and lock-blank capture and measure
 runtime cmd grim grim
 runtime cmd magick imagemagick
-# the power-key trigger is an acpid rule (libexec/triggers/power-key)
+# the power-key trigger is an acpid rule (libexec/triggers/power-key).
+# ACCEPTED (the user, 2026-11-16, over a bespoke reader): acpid reads every
+# input device as root and discards the events it does not handle.
 runtime cmd acpid acpid
 
 # --- test ------------------------------------------------------------------
