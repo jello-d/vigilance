@@ -9,6 +9,9 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/scenario_lib"
 scenario_init session-defaults
+# A NON-SYSTEM user is the subject: root (the VM's tests) is a system user, so
+# the layer is off there by design, and case 4 proves that rule here.
+require unprivileged
 # A SAFE tree is the subject, and the jail's umask (002) makes every directory
 # group-writable, which vigilant rightly refuses (case 5).
 umask 022
