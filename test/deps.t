@@ -11,6 +11,9 @@
 set -eu
 . "$(dirname "$0")/harness_lib"
 harness_init deps
+# A caller's integrator (drydock, the VM rig) would turn every "install
+# refuses off a terminal" case below into a warning.
+unset DEPS_INTEGRATOR 2>/dev/null || :
 . "$HERE/lib/deps_lib"
 
 # --- 1. the verb: the list, validated, and only the list ------------------
@@ -98,10 +101,20 @@ rm -f "$T/dlog" "$T/dhave-a"
 _di deps install > "$T/di.out" 2>&1 \
   || fail "deps install failed: $(cat "$T/di.out")"
 [ -e "$T/dhave-a" ] || fail "deps install did not install the missing dep"
-grep -qx 'sudo apt-get install pkg-a' "$T/dlog" \
-  || fail "deps install was not one sudo apt-get: $(cat "$T/dlog")"
-grep -q 'needs root' "$T/di.out" \
-  || fail "deps install did not say root is needed: $(cat "$T/di.out")"
+# AS ROOT (the VM guest) apt runs directly and nothing asks: deps_lib's
+# rule, so the expectation follows the runner's uid.
+if [ "$(id -u)" = 0 ]; then
+  grep -qx 'apt-get install pkg-a' "$T/dlog" \
+    || fail "deps install as root was not one apt-get: $(cat "$T/dlog")"
+  ! grep -q '^sudo' "$T/dlog" || fail "deps install as root ran sudo"
+  grep -q 'installing: apt-get install pkg-a' "$T/di.out" \
+    || fail "deps install as root did not say what: $(cat "$T/di.out")"
+else
+  grep -qx 'sudo apt-get install pkg-a' "$T/dlog" \
+    || fail "deps install was not one sudo apt-get: $(cat "$T/dlog")"
+  grep -q 'needs root' "$T/di.out" \
+    || fail "deps install did not say root is needed: $(cat "$T/di.out")"
+fi
 rm -f "$T/dlog" "$T/dhave-a"
 _o=$(_di install 2>&1 </dev/null) \
   && fail "an install off a terminal with a dep missing passed: $_o"

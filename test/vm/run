@@ -325,7 +325,13 @@ runcmd:
       git config --global --add safe.directory /root/vigilance
 
       echo "=== from-scratch install ==="
-      sh setup.sh install
+      # THE RIG IS THIS GUEST'S INTEGRATOR: it provisions the packages, so a
+      # declared runtime dep it lacks warns here and check FAILs it, as on a
+      # drydock box. Unset, install refused off a terminal and placed
+      # nothing, unchecked, and the run went on without its install.
+      # Scoped to this one command: exported, it reached deps.t.
+      DEPS_INTEGRATOR=vigilance-vm sh setup.sh install \
+        || echo "SETUP_INSTALL_RC=$?"
       PATH="$HOME/.local/bin:$PATH"; export PATH
       # UNITS TOO, not just the tools. `install` places binaries and hooks;
       # `service` renders the --user Session.Lock listener, and without it a
