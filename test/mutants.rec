@@ -2145,5 +2145,17 @@ t no-escalation
 = the-exception-drops-its-sudo
 f lib/deps_lib
 t no-escalation
--     sudo apt-get install $_di_pk || return 1
-+     apt-get install $_di_pk || return 1
+-   if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
++   if [ "$(id -u)" = 0 ]; then "$@"; else "$@"; fi
+
+= the-exception-escalates-a-non-manager
+f lib/deps_lib
+t no-escalation
+-       _deps_root pacman -Fy || return 1
++       _deps_root systemctl start x || return 1
+
+= the-exception-sets-a-non-manager
+f lib/deps_lib
+t no-escalation
+-   dnf) set -- dnf install ;;
++   dnf) set -- rm -f ;;

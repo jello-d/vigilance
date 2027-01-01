@@ -19,7 +19,8 @@
 #   ./setup.sh deps        the system deps (share/deps), one per line
 #   ./setup.sh deps install [runtime|test|optional...]
 #                          install the missing ones (default runtime) with
-#                          sudo apt-get; `install` offers it on a terminal
+#                          sudo and apt, dnf or pacman; `install` offers it
+#                          on a terminal
 #   ./setup.sh version     the packaged version
 #
 # INSTALL MODE. By default `install` SYMLINKS into the clone, so an edit to the
@@ -33,10 +34,11 @@
 # It is idempotent and cheap; staleness is the failure mode to avoid, not
 # wasted bytes.
 #
-# POSIX sh, non-privileged: only `deps install` asks for root (sudo apt-get,
-# the fleet's one sanctioned place). `install` is bin + man ONLY (the contract a
-# provisioner delegates to); the --user listener is a separate `service` verb,
-# so a host that wires systemd itself gets no duplicate unit.
+# POSIX sh, non-privileged: only `deps install` asks for root (sudo and the
+# package manager, the fleet's one sanctioned place). `install` is bin + man
+# ONLY (the contract a provisioner delegates to); the --user listener is a
+# separate `service` verb, so a host that wires systemd itself gets no
+# duplicate unit.
 # The SYSTEM units (systemd/lock-on-sleep.service, vigilance-resume.service)
 # need root; place them under /etc/systemd/system yourself (or let a host do
 # it). They are @USER@/@UID@/@HOME@-templated, and @HOME@ is NOT %h: in a
@@ -1176,7 +1178,8 @@ _U="usage: setup.sh [install|service|all|uninstall|check|deps|test|version|\
 indicator [install|app|service|check|uninstall]]
        setup.sh deps install [runtime|test|optional...]"
 # _deps_verb deps [install [scope...]]: the list, or installing from it
-# (deps_install: what is missing, that root is needed, then sudo apt-get).
+# (deps_install: what is missing, that root is needed, then sudo and the
+# system's package manager).
 # Any other argument is refused with 1: 2 would read as "not adopted".
 _deps_verb() {
   [ "$#" -gt 1 ] || { deps_lines < "$DEPS_LIST"; return; }

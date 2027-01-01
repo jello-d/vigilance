@@ -678,10 +678,10 @@ installed-but-not-running only on a box that installed it.
     ./setup.sh check       tools, deps, plugins, units, man, device access
     ./setup.sh deps        the system deps (share/deps), one per line
     ./setup.sh deps install [runtime|test|optional...]
-                           install the missing ones (sudo apt-get; default
-                           runtime). `install` offers it on a terminal, fails
-                           naming it off one, and only warns under an
-                           integrator (DEPS_INTEGRATOR)
+                           install the missing ones (sudo and apt, dnf or
+                           pacman; default runtime). `install` offers it
+                           on a terminal, fails naming it off one, and
+                           only warns under an integrator (DEPS_INTEGRATOR)
     ./setup.sh test        the in-repo suite
     ./setup.sh uninstall   remove what install placed
     ./setup.sh indicator   OPTIONAL: the tray icon (install|app|service|
@@ -697,12 +697,13 @@ another user).
 **Vigilance never escalates.** The tools, hooks, triggers and units carry no
 `sudo`, `pkexec`, `setuid`, `setcap` or polkit policy, and that is a property
 checked rather than promised (`test/no-escalation.t`). The ONE exception is
-the installer, not the runtime: `./setup.sh deps install` runs `sudo apt-get
-install` for missing system packages, and `install` offers it on a terminal
-(the fleet's shared installer library, `lib/deps_lib`). Otherwise it runs
-with the privilege it is given; where it needs more, it **declares** the gap,
-**checks** whether a host closed it, and **reports** what the gap costs. The
-action is always someone else's.
+the installer, not the runtime: `./setup.sh deps install` runs the system's
+package manager (apt-get, dnf or pacman) under `sudo` for missing system
+packages, and `install` offers it on a terminal (the fleet's shared
+installer library, `lib/deps_lib`). Any other system gets the list in
+words. Otherwise it runs with the privilege it is given; where it needs more,
+it **declares** the gap, **checks** whether a host closed it, and **reports**
+what the gap costs. The action is always someone else's.
 
 That leaves exactly five privileged facts, and one mechanism for all five:
 

@@ -51,6 +51,7 @@ test cmd setfacl acl
 # --- optional --------------------------------------------------------------
 # X11 sessions: x11-dpms and x11-idle
 optional cmd xset x11-xserver-utils
+# xprintidle: no Fedora package, AUR only on Arch (the installer says so)
 optional cmd xprintidle xprintidle
 # sway-dpms and cursor-autohide act only where swaymsg reaches sway
 optional cmd swaymsg sway

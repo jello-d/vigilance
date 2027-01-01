@@ -1830,8 +1830,10 @@ setuid, setcap or polkit policy (checked by
 .IR test/no\-escalation.t ).
 The one exception is the installer:
 .B "setup.sh deps install"
-runs
-.B "sudo apt\-get install"
+runs the system's package manager
+.RB ( apt\-get ", " dnf " or " pacman )
+under
+.B sudo
 for missing system packages, and
 .B "setup.sh install"
 offers it on a terminal. Otherwise it runs with the
