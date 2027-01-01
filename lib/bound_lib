@@ -37,10 +37,12 @@
 #
 # THE TRAPS THIS EXISTS FOR, each paid for (2026-12-31):
 #
-# `timeout N CMD` signals CMD, not what CMD started: uutils timeout 0.10
-# signals only its child. A hung hook's or test's children kept running
-# (vigilance's hook bound, lib/test/run), and killing the pid of an
-# `sh -c` leaves its `sleep` (usher's selftest).
+# `timeout N CMD` does not reliably end what CMD started: uutils timeout
+# 0.10's TERM reaches the children, but its -k KILL reaches only CMD, so a
+# child ignoring TERM survives (measured by vigilance, 2027-01-01). A hung
+# hook's or test's children kept running (vigilance's hook bound,
+# lib/test/run), and killing the pid of an `sh -c` leaves its `sleep`
+# (usher's selftest).
 #
 # dash's kill refuses `--` ("Illegal number: -"), and the error usually
 # went to /dev/null, so `kill -KILL -- -PID` silently killed nothing.
