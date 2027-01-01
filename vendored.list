@@ -6,8 +6,10 @@ test/shim_lib  agent-tools  lib/test/shim_lib
   sha256 8785195bcc7025278d40739af2ceaf45bd6a8658ddb27cdce8ea2332d18d7a16
 test/vendored.t  agent-tools  lib/test/vendored.t
   sha256 b20f0b5d6c6529c49ba2d8a51e387dfb4164a6dfe3439a2a90844106f7089510
+  mode exec
 test/conventions.t  shared-notes  _conventions.t
   sha256 828c26eea5f99459758fd507ecc508688345cea414c6742a224fe8d0873f0e28
+  mode exec
 .githooks/pre-commit  shared-notes  _pre-commit
   sha256 9b761959a0b176c949590857c237ba722d6045e3d21616abe39ffda9fb1dbbaf
   mode exec
