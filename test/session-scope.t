@@ -163,8 +163,13 @@ LU=$HERE/libexec/hooks/locker-up
 _lu() { VIGILANCE_KIND=verify VIGILANCE_LOCKER_UP=0 sh "$LU" lock \
   >/dev/null 2>&1 && echo 0 || echo $?; }
 _reset; _sess 1 "$ME" greeter seat0 yes
-[ "$(_lu)" = 78 ] || fail "locker-up at a greeter (no session of ours) was not
-n/a; in machine scope it would fail every greeter edge"
+[ "$(_lu)" = 78 ] || fail "locker-up at a greeter (a Class=greeter session)
+was not n/a; in machine scope it would fail every greeter edge"
+# NO SESSION AT ALL is not a greeter: it must still FAIL, or a resolver that
+# found none would pass an unlocked suspend (the VM's root has none).
+_reset; _sess 2 "$ME" manager - no
+[ "$(_lu)" = 1 ] || fail "locker-up with NO session (not a greeter) excused a
+missing locker; only a demonstrated greeter may"
 _reset; _sess 5 "$ME" user seat0 yes
 [ "$(_lu)" = 1 ] || fail "locker-up with a session of ours and no locker did
 not FAIL"

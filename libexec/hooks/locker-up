@@ -28,8 +28,8 @@
 # EITHER SCOPE. A GREETER IS THE LOCKED STATE: it starts at the `lock` rung
 # with no user session to protect and no swaylock anywhere, so this once had
 # to stay out of machine scope or it failed on every greeter edge. It now
-# asks `vigilant session` on its failure path and is n/a (78) where there is
-# no session of ours, so machine scope serves every user's session and the
+# asks `vigilant session` on its failure path and is n/a (78) only for a
+# demonstrated greeter, so machine scope serves every user's session and the
 # greeter alike (docs/session-scope.md). The runner lists it in
 # SESSION_HOOKS, so an inactive session still runs it.
 #
@@ -117,18 +117,22 @@ _up() {
 
 if [ "$want" = up ]; then
   if ! _up; then
-    # NOTHING OF OURS TO LOCK: the greeter (Class=greeter), an enclave or a
-    # headless user has no session of its own, so "no locker" is n/a, not a
-    # failure. Asked only here, on the failure path, so a passing check
-    # costs nothing. Cannot tell is still a failure: unproven is not locked.
+    # THE GREETER IS THE LOCKED STATE, and only a DEMONSTRATED greeter (this
+    # uid owns a Class=greeter session and no user one) makes "no locker"
+    # n/a. Not "no session of ours" in general: a resolver that wrongly
+    # found none would then pass an unlocked suspend, which the VM showed
+    # the first time this was broader (fault-locker: root has no session,
+    # and verify lock reported success with no locker running). Asked only
+    # on the failure path, so a passing check costs nothing.
     _lu_v=$(dirname "$_self")/../../bin/vigilant
     [ -x "$_lu_v" ] || _lu_v=$(command -v vigilant 2>/dev/null || true)
-    _lu_rc=0
+    _lu_rc=0 _lu_out=
     if [ -n "$_lu_v" ] && [ -x "$_lu_v" ]; then
-      "$_lu_v" session >/dev/null 2>&1 || _lu_rc=$?
+      _lu_out=$("$_lu_v" session 2>/dev/null) || _lu_rc=$?
     fi
-    if [ "$_lu_rc" = 1 ]; then
-      echo "locker-up: at '$edge' there is no session of ours to lock" >&2
+    if [ "$_lu_rc" = 1 ] && [ "${_lu_out#greeter=}" != "$_lu_out" ]; then
+      echo "locker-up: at '$edge' this is the greeter (${_lu_out}); it is" \
+        "the locked state, with no locker of ours to find" >&2
       exit 78
     fi
     echo "locker-up: at '$edge' the session must be LOCKED, but no locker is" \

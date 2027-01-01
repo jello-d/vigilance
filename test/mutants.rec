@@ -852,13 +852,19 @@ t session-scope
 = locker-up-fails-the-greeter
 f libexec/hooks/locker-up
 t session-scope
--     if [ "$_lu_rc" = 1 ]; then
+-     if [ "$_lu_rc" = 1 ] && [ "${_lu_out#greeter=}" != "$_lu_out" ]; then
 +     if false; then
+
+= locker-up-excuses-no-session
+f libexec/hooks/locker-up
+t session-scope
+-     if [ "$_lu_rc" = 1 ] && [ "${_lu_out#greeter=}" != "$_lu_out" ]; then
++     if [ "$_lu_rc" = 1 ]; then
 
 = locker-up-excuses-cannot-tell
 f libexec/hooks/locker-up
 t session-scope
--     if [ "$_lu_rc" = 1 ]; then
+-     if [ "$_lu_rc" = 1 ] && [ "${_lu_out#greeter=}" != "$_lu_out" ]; then
 +     if [ "$_lu_rc" != 0 ]; then
 
 = desktop-gate-ignores-case

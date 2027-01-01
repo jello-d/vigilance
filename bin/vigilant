@@ -30,7 +30,7 @@
 #                             up, keep-awake: facts for an integrator
 #   vigilant outstanding [clear]  hook failures still true (grep exits)
 #   vigilant session          which logind session is ours (0 yes, 1 none,
-#                             2 cannot tell)
+#                             2 cannot tell); `greeter=` when it is one
 #   vigilant enforce          the supervision loop, for a timer
 #   vigilant audit            did past events produce the edges they should?
 #
@@ -2910,6 +2910,7 @@ _SESS_RC=
 _session_self() {
   if [ -n "$_SESS_RC" ]; then return "$_SESS_RC"; fi
   SESS_ID= SESS_SEAT= SESS_ACTIVE= SESS_STATE= SESS_TYPE= SESS_OTHERS=
+  SESS_GREETER=
   if [ -n "${VIGILANCE_SESSION+x}" ]; then
     SESS_ID=$VIGILANCE_SESSION
     if [ -n "$SESS_ID" ]; then _SESS_RC=0; else _SESS_RC=1; fi
@@ -2934,6 +2935,10 @@ _session_self() {
 $(timeout -k 1 3 loginctl show-session "$_ss_s" -p Class -p State \
   2>/dev/null)
 EOF
+    # A GREETER, positively: this uid owns a Class=greeter session. Kept
+    # apart from "none" because only a demonstrated greeter may excuse a
+    # missing locker (locker-up); a plain "none" never does.
+    if [ "$_ss_cl" = greeter ]; then SESS_GREETER=$_ss_s; continue; fi
     [ "$_ss_cl" = user ] || continue
     [ "$_ss_st" != closing ] || continue
     _ss_c="$_ss_c $_ss_s"; _ss_n=$((_ss_n + 1))
@@ -3017,7 +3022,8 @@ cmd_session() {
          "${SESS_SEAT:--}" "${SESS_ACTIVE:-?}" "${SESS_STATE:-?}" \
          "${SESS_TYPE:-?}"
        [ -z "$SESS_OTHERS" ] || printf 'others=%s\n' "$SESS_OTHERS" ;;
-    1) echo "no Class=user session for uid $(id -u)" >&2 ;;
+    1) [ -z "$SESS_GREETER" ] || printf 'greeter=%s\n' "$SESS_GREETER"
+       echo "no Class=user session for uid $(id -u)" >&2 ;;
     *) if [ -n "$SESS_OTHERS" ]; then
          echo "cannot tell which session is ours: $SESS_OTHERS (none is" \
            "XDG_SESSION_ID, and not exactly one is seated)" >&2
