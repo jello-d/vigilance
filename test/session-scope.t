@@ -99,7 +99,27 @@ case $(_ask) in "2 "*) ;;
 _reset; : > "$T/ls/fail"
 case $(_ask) in "2 "*) ;;
   *) fail "a failed list-sessions read as no session: $(_ask)" ;; esac
-_n_res=7
+# SEVERAL SEATLESS, NONE GRAPHICAL (ssh logins, a user unit's view: no
+# XDG_SESSION_ID) is NONE: one graphical session per user is guarded, and
+# "cannot tell" here had the listener restarting every 2s (manifold).
+_reset; _sess 5 "$ME" user - yes active tty; _sess 7 "$ME" user - yes active tty
+_o=$(_ask)
+case $_o in "1 "*) ;;
+  *) fail "two ssh-shaped sessions did not resolve to none: $_o" ;; esac
+_e=$("$VIG" session 2>&1 >/dev/null) || :
+case $_e in *"no graphical session"*"5 7"*) ;;
+  *) fail "none-graphical did not say so, naming both: $_e" ;; esac
+# ...the one GRAPHICAL among seatless ones is ours (a remote desktop)...
+_reset; _sess 5 "$ME" user - yes active tty; _sess 7 "$ME" user - yes
+case $(_ask) in "0 id=7 "*"others=5"*) ;;
+  *) fail "the one graphical session was not chosen over a tty: $(_ask)" ;;
+esac
+# ...and two graphical with nothing to choose by is still CANNOT TELL.
+_reset; _sess 5 "$ME" user - yes; _sess 7 "$ME" user - no
+case $(_ask) in "2 "*) ;;
+  *) fail "two seatless graphical sessions resolved by guessing: $(_ask)" ;;
+esac
+_n_res=10
 
 # --- 2. the hardware belongs to the seat's active session -------------------
 UH=$T/uh MH=$T/mh
@@ -355,6 +375,13 @@ grep -q 'FAIL: session 5 holds no vigilance sleep inhibitor' "$T/al" \
 grep -qx sleep-unguarded "$T/alerts" || fail "no sleep-unguarded alert"
 grep -q 'restart vigilance-logind.service' "$T/sysctl" \
   || fail "the missing guard was reported but the listener not restarted"
+# ...and its failed state reset FIRST: past its start limit, a listener
+# refuses a bare restart, and the repair would only log that it failed.
+awk '/reset-failed vigilance-logind/ { r = NR }
+  /restart vigilance-logind/ { if (r && r < NR) ok = 1 }
+  END { exit !ok }' "$T/sysctl" \
+  || fail "the listener was restarted without a reset-failed before it:
+$(cat "$T/sysctl")"
 printf 'a(ssssuu) 1 "sleep" "vigilance" "lock session 5 before sleep"' \
   > "$T/inhibitors"
 printf ' "delay" %s 42\n' "$ME" >> "$T/inhibitors"

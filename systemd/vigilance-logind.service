@@ -17,13 +17,18 @@
 # must come back, not silently stop guarding (how the idle timer once sat dead
 # for two days). But exit 78 (no session of ours here) and exit 0 (our session
 # ended) are answers: restarting them would loop to the start limit and read
-# as failed.
+# as failed. A persistent failure ends at the start limit, loudly: systemd's
+# default (5 in 10s) never tripped at RestartSec=2 (158 restarts measured on
+# manifold), so it is set here, as the idle unit's is. enforce's sleep guard
+# restarts a listener it finds missing.
 [Unit]
 Description=vigilance: this session's logind listener (lock, sleep, resume)
 Documentation=man:vigilance(1)
 ConditionUser=!@system
 PartOf=graphical-session.target
 After=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=8
 
 [Service]
 Type=simple

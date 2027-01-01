@@ -3041,14 +3041,19 @@ _r_session() {
 # fields here once. Bounded: logind not answering is "cannot tell".
 #
 # Returns 0 found (SESS_ID SESS_SEAT SESS_ACTIVE SESS_STATE SESS_TYPE set), 1
-# none, 2 cannot tell. Cached for the process. VIGILANCE_SESSION, the
-# scenarios' seam, names the id outright (empty: none) and leaves every
-# property unknown, so nothing keyed on a property (the active rule) fires.
+# none, 2 cannot tell. Cached for the process. With no XDG_SESSION_ID (a
+# user unit), the one candidate, else the one seated, else the one GRAPHICAL
+# is ours; several with none graphical (ssh logins) is NONE, not cannot tell:
+# one graphical session per user is what is guarded, and a listener looping
+# on "cannot tell" there restarted every 2s (manifold, 2027-01-01).
+# VIGILANCE_SESSION, the scenarios' seam, names the id outright (empty:
+# none) and leaves every property unknown, so nothing keyed on a property
+# (the active rule) fires.
 _SESS_RC=
 _session_self() {
   if [ -n "$_SESS_RC" ]; then return "$_SESS_RC"; fi
   SESS_ID= SESS_SEAT= SESS_ACTIVE= SESS_STATE= SESS_TYPE= SESS_OTHERS=
-  SESS_GREETER=
+  SESS_GREETER= SESS_NOGUI=
   if [ -n "${VIGILANCE_SESSION+x}" ]; then
     SESS_ID=$VIGILANCE_SESSION
     if [ -n "$SESS_ID" ]; then _SESS_RC=0; else _SESS_RC=1; fi
@@ -3059,18 +3064,19 @@ _session_self() {
       2>/dev/null); then
     _SESS_RC=2; return 2
   fi
-  _ss_c= _ss_seated= _ss_n=0 _ss_ns=0
+  _ss_c= _ss_seated= _ss_gui= _ss_n=0 _ss_ns=0 _ss_ng=0
   for _ss_s in $(printf '%s\n' "$_ss_l" \
       | awk -v u="$_ss_uid" '$2 == u { print $1 }'); do
     case $_ss_s in *[!A-Za-z0-9]*) continue ;; esac
-    _ss_cl= _ss_st=
+    _ss_cl= _ss_st= _ss_ty=
     while IFS='=' read -r _ss_k _ss_v; do
       case $_ss_k in
         Class) _ss_cl=$_ss_v ;;
         State) _ss_st=$_ss_v ;;
+        Type) _ss_ty=$_ss_v ;;
       esac
     done <<EOF
-$(timeout -k 1 3 loginctl show-session "$_ss_s" -p Class -p State \
+$(timeout -k 1 3 loginctl show-session "$_ss_s" -p Class -p State -p Type \
   2>/dev/null)
 EOF
     # A GREETER, positively: this uid owns a Class=greeter session. Kept
@@ -3080,6 +3086,9 @@ EOF
     [ "$_ss_cl" = user ] || continue
     [ "$_ss_st" != closing ] || continue
     _ss_c="$_ss_c $_ss_s"; _ss_n=$((_ss_n + 1))
+    case $_ss_ty in
+      wayland|x11) _ss_gui="$_ss_gui $_ss_s"; _ss_ng=$((_ss_ng + 1)) ;;
+    esac
     _ss_seat=$(timeout -k 1 3 loginctl show-session "$_ss_s" -p Seat \
       --value 2>/dev/null) || _ss_seat=
     if [ -n "$_ss_seat" ]; then
@@ -3093,11 +3102,15 @@ EOF
   if [ -z "$_ss_pick" ]; then
     if [ "$_ss_n" = 1 ]; then _ss_pick=${_ss_c# }
     elif [ "$_ss_ns" = 1 ]; then _ss_pick=${_ss_seated# }
+    elif [ "$_ss_ng" = 1 ]; then _ss_pick=${_ss_gui# }
     fi
   fi
   if [ -z "$_ss_pick" ]; then
     SESS_OTHERS=${_ss_c# }
-    if [ "$_ss_n" = 0 ]; then _SESS_RC=1; else _SESS_RC=2; fi
+    if [ "$_ss_n" = 0 ]; then _SESS_RC=1
+    elif [ "$_ss_ng" = 0 ]; then SESS_NOGUI=$SESS_OTHERS; _SESS_RC=1
+    else _SESS_RC=2
+    fi
     return "$_SESS_RC"
   fi
   for _ss_s in $_ss_c; do
@@ -3161,7 +3174,12 @@ cmd_session() {
          "${SESS_TYPE:-?}"
        [ -z "$SESS_OTHERS" ] || printf 'others=%s\n' "$SESS_OTHERS" ;;
     1) [ -z "$SESS_GREETER" ] || printf 'greeter=%s\n' "$SESS_GREETER"
-       echo "no Class=user session for uid $(id -u)" >&2 ;;
+       if [ -n "$SESS_NOGUI" ]; then
+         echo "no graphical session for uid $(id -u): $SESS_NOGUI, none" \
+           "named by XDG_SESSION_ID, is wayland or x11" >&2
+       else
+         echo "no Class=user session for uid $(id -u)" >&2
+       fi ;;
     *) if [ -n "$SESS_OTHERS" ]; then
          echo "cannot tell which session is ours: $SESS_OTHERS (none is" \
            "XDG_SESSION_ID, and not exactly one is seated)" >&2
@@ -5862,6 +5880,9 @@ _enforce_sleep_guard() {
     "restarting vigilance-logind.service"
   _alert sleep-unguarded "session $SESS_ID is not guarded before sleep:" \
     "a suspend now would not be locked first"
+  # reset-failed first: a listener past its start limit refuses a restart.
+  timeout -k 1 5 systemctl --user reset-failed vigilance-logind.service \
+    >/dev/null 2>&1 || :
   timeout -k 1 5 systemctl --user restart vigilance-logind.service \
     >/dev/null 2>&1 || _log "  and the restart did not succeed"
   return 1

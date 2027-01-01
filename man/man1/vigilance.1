@@ -448,11 +448,13 @@ names the logind session that is OURS: this uid's
 .B Class=user
 session, never the first graphical one. With several, the one
 .B XDG_SESSION_ID
-names, else the one seated; the rest are printed as
+names, else the one seated, else the one graphical (wayland or x11); the
+rest are printed as
 .BR others= ,
 because one graphical session per user is guarded and a second is named,
-never missed. An enclave (its own uid, drawing in its owner's compositor) and
-a greeter have none. One line,
+never missed. Several with none graphical (ssh logins seen from a user unit)
+is none, not cannot tell. An enclave (its own uid, drawing in its owner's
+compositor) and a greeter have none. One line,
 .BR "id= seat= active= state= type=" ;
 exit 0 found, 1 none, 2 cannot tell. report, the active\-session rule,
 enforce's sleep guard, the logind listener and logind\-hint all ask this one

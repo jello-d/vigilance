@@ -55,8 +55,8 @@ fi
 _sinfo=$("$VIGILANT" session 2>/dev/null) && _src=0 || _src=$?
 case $_src in
   0) ;;
-  1) echo "logind-lock: no Class=user session for uid $(id -u); nothing" \
-       "to guard here (n/a)" >&2
+  1) echo "logind-lock: $("$VIGILANT" session 2>&1 >/dev/null || true);" \
+       "nothing to guard here (n/a)" >&2
      exit 78 ;;
   *) echo "logind-lock: cannot tell which session is ours" \
        "($("$VIGILANT" session 2>&1 >/dev/null || true))" >&2

@@ -2078,3 +2078,25 @@ f libexec/triggers/session-gate
 t session-scope
 -        wayland|x11) exit 0 ;;
 +        *) exit 0 ;;
+
+= resolver-none-graphical-is-cannot-tell
+f bin/vigilant
+t session-scope
+-     elif [ "$_ss_ng" = 0 ]; then SESS_NOGUI=$SESS_OTHERS; _SESS_RC=1
+
+= resolver-ignores-the-one-graphical-session
+f bin/vigilant
+t session-scope
+-     elif [ "$_ss_ng" = 1 ]; then _ss_pick=${_ss_gui# }
+
+= resolver-counts-a-tty-as-graphical
+f bin/vigilant
+t session-scope
+-       wayland|x11) _ss_gui="$_ss_gui $_ss_s"; _ss_ng=$((_ss_ng + 1)) ;;
++       wayland|x11|tty) _ss_gui="$_ss_gui $_ss_s"; _ss_ng=$((_ss_ng + 1)) ;;
+
+= enforce-restarts-the-listener-without-reset
+f bin/vigilant
+t session-scope
+-   timeout -k 1 5 systemctl --user reset-failed vigilance-logind.service \
++   : \
