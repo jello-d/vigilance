@@ -116,7 +116,8 @@ _open() { [ "$(depth)" = open ]; }
 await 10 _open || { logsince >&2; fail "the direct locker exited and the
 record stayed at '$(depth)': nothing crossed unlock"; }
 said 'cross unlock: lock -> open src=locker-exit' || fail "the unlock after a
-direct locker was not attributed to locker-exit"
+direct locker was not attributed to locker-exit. The log since the lock:
+$(logsince | tail -25)"
 
 # --- 4. AND IT RECOVERS WHEN THE BUS COMES BACK ----------------------------
 # A transient fault that leaves the ladder unable to lock has become permanent.
