@@ -172,9 +172,24 @@ $(_vlog_since "$_a0" | head -5)"
 # DEEPER rung used to travel upward: lid shut, panel lit, thirty minutes, and
 # nothing to bring it down because a lid switch is not seat input to the
 # compositor so swayidle never saw a resume.
-lockable_as "$LOCKABLE_V" force sleep >/dev/null 2>&1 || true
+# THE SLEEP FIXTURE FAILED TWICE IN FULL VM RUNS and never alone (10c4c07:
+# depth stayed open; 3d48f3b: a locker was still up 15s after case 1). Not
+# yet attributed, so it prints what it saw rather than guessing again.
+_fx_diag() {
+  printf '%s\n' "--- screen-lock.service: $(lockable_as systemctl --user \
+    is-active screen-lock.service 2>&1)" "--- lockers:" \
+    "$(for _p in $(pgrep -x swaylock 2>/dev/null); do
+         printf '%s ppid=%s uid=%s cg=%s\n' "$_p" \
+           "$(ps -o ppid= -p "$_p" | tr -d ' ')" \
+           "$(ps -o uid= -p "$_p" | tr -d ' ')" \
+           "$(cut -d: -f3 "/proc/$_p/cgroup" 2>/dev/null)"
+       done)" "--- force sleep said: $_fx_out" "--- log tail:" \
+    "$(tail -12 "$(lockable_log)" 2>/dev/null)"
+}
+_fx_out=$(lockable_as "$LOCKABLE_V" force sleep 2>&1) || :
 [ "$(lockable_depth)" = sleep ] \
-  || fail "fixture: depth is '$(lockable_depth)', not sleep"
+  || fail "fixture: depth is '$(lockable_depth)', not sleep
+$(_fx_diag)"
 _b0=$(_vlog_at)
 _close_lid
 [ "$(lockable_depth)" = sleep ] || fail "A REAL LID CLOSE RAISED THE MACHINE
