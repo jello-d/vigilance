@@ -293,6 +293,18 @@ runcmd:
       # reads as not-installed. That is a harness bug that looks exactly like
       # a product failure, so set it explicitly and once.
       HOME=/root; export HOME
+      # The guest's own apt timers ran mid-suite (systemd re-exec, a block
+      # inhibitor flapping, suspend refused): masked, and a run already
+      # going is waited out, never killed mid-dpkg.
+      systemctl mask --now apt-daily.timer apt-daily-upgrade.timer \
+        >/dev/null 2>&1 || true
+      _au=0
+      while [ "$_au" -lt 300 ] && systemctl is-active --quiet \
+          apt-daily.service apt-daily-upgrade.service \
+          unattended-upgrades-run.service 2>/dev/null; do
+        sleep 2; _au=$((_au + 2))
+      done
+      echo "vm: apt timers masked; waited ${_au}s for a running one"
       mkdir -p /mnt/repo /mnt/tackup /root/vigilance
       mount -o ro /dev/disk/by-label/VIGILANCE /mnt/repo
       cp -a /mnt/repo/. /root/vigilance/
