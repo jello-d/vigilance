@@ -56,7 +56,7 @@ TAP_DELAY=${TAP_DELAY:-4}
 HOLD=$(( TAP_DELAY + (WIN * 3) + 15 ))
 python3 "$UINJECT" key 40 "$HOLD" "$TAP_DELAY" >"$T/uinject.out" 2>&1 &
 UIPID=$!
-trap 'kill "$UIPID" 2>/dev/null || true; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit 'kill "$UIPID" 2>/dev/null || true'
 sleep 2
 
 _hits() {   # file -> windows in which the synthetic device reported

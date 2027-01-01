@@ -19,7 +19,7 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/session_lib"
 session_init fault-act
-trap 'session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit 'session_done'
 
 # A SYNTHETIC hook, not a shipped one: no shipped hook hangs, and the fault
 # being injected is "a hook misbehaves", which is a property of the tier rather

@@ -67,7 +67,7 @@ _restore_wiring() {
   done
   rm -f "$USER_LOCK/99-vig-dangling" 2>/dev/null || true
 }
-trap '_restore_wiring; session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit '_restore_wiring; session_done'
 
 session_reset
 wire lock '' systemd-locker

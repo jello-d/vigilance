@@ -20,7 +20,7 @@ _cleanup() {
   swaymsg "output * power on" >/dev/null 2>&1 || true
   session_done
 }
-trap "_cleanup; rm -rf $_T_LITERAL" EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 _power() {   # -> on|off|unknown for the first output, read from sway
   swaymsg -t get_outputs 2>/dev/null | tr ',' '\n' \

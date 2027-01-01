@@ -210,7 +210,10 @@ _out=$(env PATH="$T/stub:$PATH" PREFIX="$T/pfx" XDG_BIN_HOME="$T/pfx/bin" \
   XDG_DATA_HOME="$T/pfx/share" XDG_CONFIG_HOME="$T/nocfg" \
   VI_VENV="$T/venv" VI_BIN="$T/nobin" NO_COLOR=1 \
   VIGILANCE_ACPI_EVENTS="$T/acpi" sh "$HERE/setup.sh" check 2>&1 || true)
-printf '%s\n' "$_out" | grep -qi 'indicator' && fail "the core check talked
+# T's own name (vigilance-indicator.XXXXXX) is masked: only the check's
+# words count, not the scratch path it prints.
+printf '%s\n' "$_out" | sed "s|$T|<T>|g" | grep -qi 'indicator' \
+  && fail "the core check talked
 about a tray this box never installed: $(printf '%s\n' "$_out" \
   | grep -i indicator)"
 _out=$(_core "$T/cfg")

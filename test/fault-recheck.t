@@ -35,7 +35,7 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/session_lib"
 session_init fault-recheck
-trap 'session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit 'session_done'
 
 # AN ALERT SINK OF OUR OWN, recording the KIND and the MESSAGE. The kind alone
 # cannot answer the question this file exists to ask: whether deferring a

@@ -17,3 +17,5 @@ test/jail  agent-tools  lib/test/jail
 test/run  agent-tools  lib/test/run
   sha256 e2105c55ef8f50053f70d61b3be80e50a8184cc19bb5afa2f1c949a6397e34b7
   mode exec
+test/scratch_lib  agent-tools  lib/test/scratch_lib
+  sha256 b1af801528166ec63a5e36ea92c0c56ec444707579720e116be245a6e5de78ea

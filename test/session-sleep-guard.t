@@ -18,8 +18,7 @@ require suspend
 
 # REPLACES harness_lib's trap, so its scratch removal is chained here with
 # the literal it baked in, never `rm -rf` of a variable.
-# shellcheck disable=SC2064  # expanding _T_LITERAL now is the point
-trap "lockable_stop; session_done; rm -rf $_T_LITERAL" EXIT INT TERM HUP
+scratch_on_exit 'lockable_stop; session_done'
 
 [ -x "$LOCKABLE_V" ] || fail "no published vigilant at $LOCKABLE_V"
 lockable_start   # asserts the listener is up and its inhibitor held

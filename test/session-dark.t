@@ -60,7 +60,7 @@ _cleanup() {
   swaymsg "output * power on" >/dev/null 2>&1 || true
   session_done
 }
-trap "_cleanup; rm -rf $_T_LITERAL" EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 _mwire() {   # <edge> <tier> <hook> <order>
   _md=$MACHINE/$1$2.d

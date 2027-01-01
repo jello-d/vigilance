@@ -20,7 +20,7 @@ set -eu
 . "$(dirname "$0")/session_lib"
 session_init fault-state
 _unmount() { umount "$RUN" 2>/dev/null || true; }
-trap '_unmount; session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit '_unmount; session_done'
 
 RUN=${XDG_RUNTIME_DIR:-/run/user/0}/vigilance
 mkdir -p "$RUN"

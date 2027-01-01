@@ -60,11 +60,8 @@ FAKE=$!
 _i=0
 until [ -S "$SOCK" ] || [ "$_i" -ge 50 ]; do sleep 0.1; _i=$((_i + 1)); done
 [ -S "$SOCK" ] || fail "the fake wayfire never listened"
-# The harness's trap is kept, literal and all (it removes $T with the path
-# baked in at arm time); the fake server's pid is baked in the same way and
-# killed first.
-# shellcheck disable=SC2064  # expanding NOW is the point
-trap "kill $FAKE 2>/dev/null; rm -rf $_T_LITERAL" EXIT INT TERM
+# The fake server dies first, then the harness removes T (scratch_lib).
+scratch_on_exit "kill $FAKE 2>/dev/null"
 
 _reply() { printf '%s' "$1" > "$T/reply"; }
 _ask() {   # -> sets RC, output in $T/said

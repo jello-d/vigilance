@@ -54,7 +54,7 @@ _restore_bus() {
     >/dev/null 2>&1 || true
   BUS_DOWN=0
 }
-trap '_restore_bus; session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit '_restore_bus; session_done'
 
 wire lock '' systemd-locker
 wire lock .verify locker-up

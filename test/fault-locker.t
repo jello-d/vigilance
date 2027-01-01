@@ -17,7 +17,7 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/session_lib"
 session_init fault-locker
-trap 'session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit 'session_done'
 
 wire lock '' systemd-locker
 wire lock .verify locker-up

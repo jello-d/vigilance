@@ -12,7 +12,7 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/session_lib"
 session_init session-ladder
-trap 'session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit 'session_done'
 
 # A REPRESENTATIVE INTEGRATION, not tackup's. This package ships its hooks
 # unwired by design and the integrator decides the wiring, so the tier cannot

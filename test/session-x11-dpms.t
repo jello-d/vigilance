@@ -50,9 +50,8 @@ _cleanup() {
   xset +dpms >/dev/null 2>&1 || true
   xset dpms force on >/dev/null 2>&1 || true
   session_done
-  rm -rf "$T"
 }
-trap '_cleanup' EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 # READ THE SERVER DIRECTLY, never through the hook: a hook that both acts and
 # reports on itself can be wrong and agree with itself.

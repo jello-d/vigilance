@@ -112,8 +112,7 @@ _fired() { [ -e "$FIRED" ]; }
 # inherits a held inhibitor and reads as a box that cannot lock. CHAINED:
 # a new EXIT trap REPLACES harness_lib's, so its scratch removal is carried
 # here, with the literal it baked in (never `rm -rf` of a variable).
-# shellcheck disable=SC2064  # expanding _T_LITERAL now is the point
-trap "_idle_stop; _inhibit_drop; rm -rf $_T_LITERAL" EXIT
+scratch_on_exit '_idle_stop; _inhibit_drop'
 
 _start_shape() {   # <bare|noarm|sleeparm|resumearm>
   case $1 in

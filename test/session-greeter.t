@@ -56,9 +56,8 @@ _cleanup() {
   for _p in $_restore; do rm -f "$_p" 2>/dev/null || true; done
   swaymsg "output * dpms on" >/dev/null 2>&1 || true
   session_done
-  rm -rf "$T"
 }
-trap '_cleanup' EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 _mwire() {   # <edge> <tier> <hook> <order>
   _md=$MACHINE/$1$2.d

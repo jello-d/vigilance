@@ -28,8 +28,8 @@ _thaw() {
   kill -CONT "$_mgr" 2>/dev/null || true
   FROZEN=0
 }
-trap '_thaw; pkill -x swaylock >/dev/null 2>&1 || true; session_done
-rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit '_thaw; pkill -x swaylock >/dev/null 2>&1 || true
+session_done'
 
 wire lock '' systemd-locker
 wire lock .verify locker-up

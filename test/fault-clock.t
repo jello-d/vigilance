@@ -46,7 +46,7 @@ _unstep() {
   timedatectl set-ntp true >/dev/null 2>&1 || true
   CLOCK_NET=0
 }
-trap '_unstep; _restore_machine; session_done; rm -rf "$T"' EXIT INT TERM HUP
+scratch_on_exit '_unstep; _restore_machine; session_done'
 
 command -v timedatectl >/dev/null 2>&1 \
   || fail "no timedatectl; this scenario cannot control the clock and would

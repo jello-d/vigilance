@@ -43,7 +43,7 @@ EVENTS=$T/events
 : > "$EVENTS"
 
 _cleanup() { systemctl stop "$UNIT" >/dev/null 2>&1 || true; }
-trap '_cleanup; rm -rf "$T"' EXIT INT TERM
+scratch_on_exit '_cleanup'
 
 # The shape the real thing would use: swaylock -f under Type=forking, with the
 # edges announced by systemd rather than by a wrapper we maintain.

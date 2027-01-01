@@ -28,7 +28,7 @@ UNIT=vigilance-test-lock-$$.service
 export VIGILANCE_LOCK_UNIT=$UNIT
 _cleanup() { systemctl --user stop "$UNIT" >/dev/null 2>&1 || true
              systemctl --user reset-failed "$UNIT" >/dev/null 2>&1 || true; }
-trap _cleanup EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 # A LOCKER THAT TAKES ITS TIME COMING UP. This is the whole point: the unit is
 # `activating` for about two seconds, which is the window the losing request

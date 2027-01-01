@@ -45,8 +45,8 @@ session_init fault-lid
 # above are easy to get subtly wrong and a wrong one does not fail loudly: the
 # signal simply never arrives, and "the machine did not move" is exactly what a
 # passing lid-close-at-sleep looks like.
-_cleanup() { lockable_stop; session_done; rm -rf "$T"; }
-trap '_cleanup' EXIT INT TERM HUP
+_cleanup() { lockable_stop; session_done; }
+scratch_on_exit '_cleanup'
 
 _vlog_at()    { wc -l 2>/dev/null < "$(lockable_log)" || echo 0; }
 _vlog_since() {

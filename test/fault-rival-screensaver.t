@@ -118,7 +118,7 @@ _cohdepth() {   # the coherence line about rung `open`, and nothing else
 }
 
 _cleanup_rival
-trap _cleanup_rival EXIT
+scratch_on_exit '_cleanup_rival'
 
 # --- 1. THE LADDER IS AT `open`, WHICH IS THE ONLY RUNG THAT ASKS ------------
 # The probe is consulted nowhere else, and for a measured reason: every route

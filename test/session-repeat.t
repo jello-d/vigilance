@@ -52,9 +52,8 @@ _cleanup() {
   DISPLAY=:98 xset +dpms >/dev/null 2>&1 || true
   DISPLAY=:98 xset dpms force on >/dev/null 2>&1 || true
   session_done
-  rm -rf "$T"
 }
-trap '_cleanup' EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 _sway_read() {
   swaymsg -t get_outputs 2>/dev/null | tr ',' '\n' \

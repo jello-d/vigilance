@@ -27,9 +27,8 @@ _cleanup() {
   rm -f "$RULE"
   systemctl stop acpid.service >/dev/null 2>&1 || true
   session_done
-  rm -rf "$T"
 }
-trap '_cleanup' EXIT INT TERM HUP
+scratch_on_exit '_cleanup'
 
 command -v python3 >/dev/null 2>&1 \
   || fail "no python3, so uinject cannot synthesise a power key"
