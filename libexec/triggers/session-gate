@@ -13,6 +13,10 @@
 # Exit 0 admits, 1 skips the unit (no session of ours: an answer, so the
 # unit is skipped, not failed, and never restarted), 255 fails it (cannot
 # tell, or no runner: loud, never read as "not mine").
+#
+# The session must also be GRAPHICAL (wayland or x11): `su -l`, ssh or
+# `machinectl shell` give an account a Class=user TTY session, and an idle
+# timer there has no screen of its own to watch.
 set -eu
 
 _self=$(readlink -f "$0")
@@ -24,10 +28,16 @@ fi
 _rc=0
 _out=$("$_v" session 2>/dev/null) || _rc=$?
 case $_rc in
-  0) exit 0 ;;
+  0) _t=${_out##*type=}; _t=${_t%%[!a-z0-9]*}
+     case $_t in
+       wayland|x11) exit 0 ;;
+     esac
+     echo "session-gate: uid $(id -u)'s session is type=${_t:-unknown}," \
+       "not graphical ($_out); skipped" >&2
+     exit 1 ;;
   1) echo "session-gate: uid $(id -u) has no Class=user session of its" \
        "own here (${_out:-none}); skipped" >&2
-     exit 1 ;;
+     exit 1 ;;   # none of ours
   *) echo "session-gate: cannot tell which session is ours" \
        "($("$_v" session 2>&1 >/dev/null || true))" >&2
      exit 255 ;;

@@ -210,6 +210,12 @@ _reset; _sess 5 1234 user seat0 yes; _sess 2 "$ME" manager-early - no
 manager session only), so its idle timer would lock a screen not its own"
 _reset
 [ "$(_sg)" = 1 ] || fail "session-gate admitted a uid with no session"
+# su -l, ssh or machinectl shell: a Class=user session, but a TTY one.
+_reset; _sess 9 "$ME" user - no active tty
+[ "$(_sg)" = 1 ] || fail "session-gate admitted a tty session; an idle timer
+there has no screen of its own"
+_reset; _sess 5 "$ME" user seat0 yes active x11
+[ "$(_sg)" = 0 ] || fail "session-gate refused an x11 session"
 _reset; _sess 1 "$ME" greeter seat0 yes
 [ "$(_sg)" = 1 ] || fail "session-gate admitted the greeter"
 _reset; : > "$T/ls/fail"
