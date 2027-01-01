@@ -101,6 +101,8 @@ check enforces which invariant: `THEORY.md`.
                               graphical session, 78 for anything else
     vigilant session          which logind session is ours: this uid's
                               Class=user one (0 found, 1 none, 2 cannot tell)
+    vigilant capabilities     what this build can do, `<name> <contract>`
+                              per line (`session-hooks 1`); exit 0
 
 The verb set is closed and the **argument is the state**, so a new rung can
 never collide with a command name.

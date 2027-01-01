@@ -37,6 +37,8 @@ vigilance \- edge framework for what a machine does when you step away
 .RI [ clear ]
 |
 .B session
+|
+.B capabilities
 .br
 .B swayidle-mgr ", " idle-capture ", " lock-watch
 .SH DESCRIPTION
@@ -455,6 +457,17 @@ a greeter have none. One line,
 exit 0 found, 1 none, 2 cannot tell. report, the active\-session rule,
 enforce's sleep guard, the logind listener and logind\-hint all ask this one
 resolver.
+.PP
+.B "vigilant capabilities"
+prints what this build can do, one
+.I "name contract"
+line per feature, and exits 0:
+.B "session\-hooks 1"
+means
+.I /etc/xdg/vigilance/hooks
+is read as the user layer. The contract number rises only on an
+incompatible change. A reader takes an unknown verb or a missing line as
+absent, so an older vigilant needs nothing added.
 .PP
 THE HARDWARE BELONGS TO THE SEAT'S ACTIVE SESSION. On a ladder edge's act
 and verify tiers, a session that is seated but not the one its seat shows
