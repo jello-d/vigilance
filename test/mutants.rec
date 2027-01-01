@@ -2100,3 +2100,9 @@ f bin/vigilant
 t session-scope
 -   timeout -k 1 5 systemctl --user reset-failed vigilance-logind.service \
 +   : \
+
+= swayidle-mgr-self-unresolved
+f bin/swayidle-mgr
+t idle-suspend
+-   /*) SELF=$(readlink -f -- "$SELF" 2>/dev/null) || SELF=$(command -v "$0") ;;
++   /*) ;;

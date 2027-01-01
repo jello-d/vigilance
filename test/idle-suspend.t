@@ -181,4 +181,27 @@ echo "$out" | grep -q 'timeout 1200 /bin/echo' \
   || fail "argv omitted the idle-suspend seam, so a box with one would be
 restarted on every apply for a difference that is not real"
 
+# THE SAME ARGV WHICHEVER PATH RAN IT. The unit runs the script as
+# libexec/../bin/swayidle-mgr, a shell through the /usr/local/bin link; SELF
+# was `command -v "$0"`, so each baked its own spelling into every callback
+# and the integrator's compare never matched the running timer (tackup,
+# 2027-01-01). The real script, not the lifted _run: SELF is set outside it.
+mkdir -p "$T/pkg/bin" "$T/pkg/libexec" "$T/lnk" "$T/xrd"
+cp "$HERE/bin/swayidle-mgr" "$T/pkg/bin/swayidle-mgr"
+chmod +x "$T/pkg/bin/swayidle-mgr"
+ln -s "$T/pkg/bin/swayidle-mgr" "$T/lnk/swayidle-mgr"
+_argv_via() {
+  env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T" XDG_RUNTIME_DIR="$T/xrd" \
+    WAYLAND_DISPLAY=wayland-9 VIGILANT_CMD=/bin/true "$1" argv
+}
+_a1=$(_argv_via "$T/pkg/libexec/../bin/swayidle-mgr") \
+  || fail "argv via the unit's path failed"
+_a2=$(_argv_via "$T/lnk/swayidle-mgr") || fail "argv via a link failed"
+[ "$_a1" = "$_a2" ] || fail "argv depends on the path that ran it:
+via ..: $(printf '%s' "$_a1" | tr '\n' ' ')
+via link: $(printf '%s' "$_a2" | tr '\n' ' ')"
+_real=$(readlink -f "$T/pkg/bin/swayidle-mgr")
+case $_a1 in *"$_real event idle-lock"*) ;;
+  *) fail "argv's callbacks do not name the resolved script: $_a1" ;; esac
+
 pass

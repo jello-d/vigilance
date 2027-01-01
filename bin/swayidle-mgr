@@ -121,10 +121,12 @@ STATE=$RUNDIR/last-idle-lock
 PIDFILE=$RUNDIR/swayidle.pid
 
 # Absolute path to this script, so swayidle's sh -c can re-invoke us regardless
-# of the session PATH.
+# of the session PATH. RESOLVED (readlink -f), so the argv is the same however
+# we were run: the unit says libexec/../bin/swayidle-mgr, a shell the
+# /usr/local/bin link, and `argv` must match the running timer from either.
 SELF=$(command -v "$0" 2>/dev/null || true)
 case "$SELF" in
-  /*) ;;
+  /*) SELF=$(readlink -f -- "$SELF" 2>/dev/null) || SELF=$(command -v "$0") ;;
   *) SELF=${XDG_BIN_HOME:-$HOME/.local/bin}/swayidle-mgr ;;
 esac
 
