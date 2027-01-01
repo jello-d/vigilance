@@ -38,6 +38,12 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/scenario_lib"
 scenario_init proc-identity
+# FIXTURES RUN IN A SESSION OF THEIR OWN (setsid, which does not fork for a
+# background job: $! and comm are the script's), so their `sleep` child is
+# reaped with its group, whatever signal the code under test sent the script.
+FIXG=
+scratch_on_exit 'for _g in $FIXG; do kill -KILL "-$_g" 2>/dev/null || :; done'
+
 . "$HERE/lib/hook_lib"
 
 LONG=xfce4-screensaver      # 17 bytes; comm holds xfce4-screensav
@@ -50,8 +56,8 @@ FIX=
 _spawn() {   # <name>
   printf '#!/bin/sh\nsleep 45\n' > "$T/$1"
   chmod +x "$T/$1"
-  "$T/$1" &
-  FIX="$FIX $!"
+  setsid "$T/$1" &
+  FIX="$FIX $!"; FIXG="$FIXG $!"
 }
 
 # AN INDEPENDENT READER FOR THE PRECONDITION, because waiting for the fixture
@@ -182,7 +188,8 @@ cp "$T/$LONG-sig" "$T/sigdir-$LONG" 2>/dev/null || true
 mkdir -p "$T/sigdir"
 cp "$T/$LONG-sig" "$T/sigdir/$LONG"
 chmod +x "$T/sigdir/$LONG"
-"$T/sigdir/$LONG" &
+setsid "$T/sigdir/$LONG" &
+FIXG="$FIXG $!"
 FIX="$FIX $!"
 _i=0
 while [ ! -f "$T/sig-ready" ] && [ "$_i" -lt 60 ]; do _i=$((_i + 1)); sleep 0.1

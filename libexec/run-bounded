@@ -1,0 +1,27 @@
+#!/bin/sh
+# run-bounded - the hook bound as a COMMAND: run_bounded (lib/bound_lib,
+# agent-tools' session_lib, vendored) behind one exec.
+#
+# vigilant runs every hook as `VAR=.. PATH=.. $HOOK_TMO hook args`. Those
+# prefix assignments reach an external command's environment, as they
+# reached timeout(1); before a shell FUNCTION, POSIX leaves unspecified
+# whether they persist after it or reach what it runs. So the function
+# runs here, and the call sites keep their meaning.
+#
+# Why not timeout(1): its TERM reaches what the hook started, but its -k KILL
+# reaches the hook alone (measured, uutils 0.10.0), so a timed-out hook's
+# child that ignores TERM lived on. run_bounded kills the hook's whole SESSION
+# on a timeout. vigilant passes -d: a hook that exits having started a daemon
+# on purpose (the direct locker, the waker) keeps it, because killing a locker
+# unlocks the screen.
+set -eu
+# A CLOSED stdin would fail run_bounded's `9<&0` and read as a hook failure.
+{ : <&0; } 2>/dev/null || exec </dev/null
+# vigilant calls this by its RESOLVED path (never a link), so $0 locates
+# the tree without a readlink per hook.
+case $0 in
+  */*) . "${0%/*}/../lib/bound_lib" ;;
+  *) echo "run-bounded: run by name, not path; cannot find lib/" >&2
+     exit 125 ;;
+esac
+run_bounded "$@" && exit 0 || exit $?

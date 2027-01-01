@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: Apache-2.0
+# session_lib - a time limit that reaches a command's children.
+# Sourced (POSIX sh, set -eu safe).
+# CANONICAL COPY: agent-tools lib/test/session_lib.
+# Repos vendor it byte-identical; edit here, never a copy.
+#
+#   run_bounded [-k SECS] [-l | -d] [-q] SECS CMD [ARG...]
+#
+# Runs CMD (exec'd with its arguments, no shell) in a SESSION of its own,
+# with the caller's stdin, stdout, stderr, environment and cwd, and
+# returns CMD's status untouched, or:
+#
+#   124  CMD ran past SECS: its whole session got TERM, then KILL -k SECS
+#        later (default 5)
+#   123  with -l, CMD exited 0 but left a process running
+#   125  run_bounded could not run: bad arguments, neither setsid nor
+#        timeout, job control on (`set -m`: setsid would fork and the
+#        session be lost), or no mktemp
+#   127  CMD was not found (setsid says so)
+#
+# After CMD exits, anything still in its session is given 2s (polled, so
+# a clean command pays nothing), then NAMED on stderr and killed; the
+# status is CMD's, or 123 with -l. -d leaves it ALONE instead: no scan,
+# no kill, no wait, for a CMD that starts a daemon on purpose (a screen
+# locker: killing it unlocks the screen). A timeout kills the session
+# either way; what called setsid itself is not in it and survives.
+#
+# -q writes nothing, ever; every message also lands in RUN_BOUNDED_WHY
+# (empty when there was none), for a caller that logs its own way.
+#
+# With no setsid, CMD runs under `timeout -k SECS` instead, which bounds
+# CMD but not its children, and that is said once (-l is then refused).
+#
+# While CMD runs, RUN_BOUNDED_SID holds its session; a caller's own signal
+# trap calls `run_bounded_abort`, which ends it and the timer. Uses fd 9 on
+# the way in: CMD does not see the caller's fd 9.
+#
+# THE TRAPS THIS EXISTS FOR, each paid for (2026-12-31):
+#
+# `timeout N CMD` signals CMD, not what CMD started: uutils timeout 0.10
+# signals only its child. A hung hook's or test's children kept running
+# (vigilance's hook bound, lib/test/run), and killing the pid of an
+# `sh -c` leaves its `sleep` (usher's selftest).
+#
+# dash's kill refuses `--` ("Illegal number: -"), and the error usually
+# went to /dev/null, so `kill -KILL -- -PID` silently killed nothing.
+#
+# A timer in a session of its own can be killed before its setsid has run:
+# the group kill finds no group, so its pid is killed as well.
+#
+# Without job control a background job's stdin is /dev/null, so a bounded
+# `cat` read nothing; CMD gets the caller's stdin through fd 9.
+#
+# WHAT IT CANNOT CATCH: a process that calls setsid itself (a daemon)
+# leaves the session. Only a pid namespace (lib/test/jail) holds that.
+
+RUN_BOUNDED_SID='' RUN_BOUNDED_WHY=''
+_rb_w='' _rb_m='' _rb_q='' _rb_warned=''
+
+_rb_say() {
+  RUN_BOUNDED_WHY=$*
+  [ -n "$_rb_q" ] || printf 'run_bounded: %s\n' "$*" >&2
+}
+
+_rb_num() {   # <s>: a count of seconds, fractions allowed
+  case $1 in ''|.*|*.|*[!0-9.]*|*.*.*) return 1 ;; esac
+}
+
+# _rb_scan: sets _rb_out to the live processes in session $_rb_sid
+_rb_scan() {
+  _rb_out=''
+  for _rb_d in /proc/[0-9]*; do
+    read -r _rb_st 2>/dev/null < "$_rb_d/stat" || continue
+    _rb_c=${_rb_st#*\(}; _rb_c=${_rb_c%\)*}
+    # shellcheck disable=SC2086  # the split IS the parse
+    set -- ${_rb_st##*) }
+    [ "${4:-}" = "$_rb_sid" ] && [ "$1" != Z ] || continue
+    _rb_out="$_rb_out $_rb_c (pid ${_rb_d#/proc/}),"
+  done
+}
+
+# run_bounded_abort: for a caller's signal trap; ends CMD's session and
+# the timer. Safe to call when nothing runs.
+run_bounded_abort() {
+  if [ -n "$RUN_BOUNDED_SID" ]; then
+    kill -KILL "-$RUN_BOUNDED_SID" 2>/dev/null || :
+  fi
+  if [ -n "$_rb_w" ]; then
+    kill -KILL "-$_rb_w" 2>/dev/null || kill -KILL "$_rb_w" 2>/dev/null || :
+  fi
+  [ -z "$_rb_m" ] || rm -f -- "$_rb_m"
+  RUN_BOUNDED_SID='' _rb_w='' _rb_m=''
+}
+
+# _rb_plain SECS CMD...: no setsid, so timeout(1) bounds CMD alone
+_rb_plain() {
+  if ! command -v timeout >/dev/null 2>&1; then
+    _rb_say "neither setsid nor timeout here: cannot bound $2"
+    return 125
+  fi
+  [ -z "$_rb_l" ] \
+    || { _rb_say "no setsid here, so -l cannot see $2's children"; return 125; }
+  if [ -z "$_rb_warned" ]; then
+    _rb_warned=1
+    _rb_say "no setsid here: timeout bounds $2 itself, not its children"
+  fi
+  timeout -k "$_rb_k" "$@" && return 0 || return $?
+}
+
+run_bounded() {
+  # shellcheck disable=SC2034  # RUN_BOUNDED_WHY is read by the caller
+  _rb_k=5 _rb_l='' _rb_dm='' _rb_q='' RUN_BOUNDED_WHY=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+    -k) [ $# -ge 2 ] || { _rb_say "-k wants SECS"; return 125; }
+        _rb_k=$2; shift 2 ;;
+    -l) _rb_l=1; shift ;;
+    -d) _rb_dm=1; shift ;;
+    -q) _rb_q=1; shift ;;
+    --) shift; break ;;
+    -*) _rb_say "unknown option '$1'"; return 125 ;;
+    *) break ;;
+    esac
+  done
+  if [ $# -lt 2 ]; then
+    _rb_say "usage: run_bounded [-k SECS] [-l | -d] [-q] SECS CMD [ARG...]"
+    return 125
+  fi
+  [ -z "$_rb_l" ] || [ -z "$_rb_dm" ] \
+    || { _rb_say "-l and -d contradict each other"; return 125; }
+  _rb_num "$1" || { _rb_say "SECS '$1' is not a number"; return 125; }
+  _rb_num "$_rb_k" || { _rb_say "-k '$_rb_k' is not a number"; return 125; }
+  case $- in
+  *m*) _rb_say "job control is on (set -m): setsid would fork"
+       return 125 ;;
+  esac
+  command -v setsid >/dev/null 2>&1 || { _rb_plain "$@"; return; }
+  _rb_t=$1 _rb_n=$2; shift
+  _rb_m=$(mktemp "${TMPDIR:-/tmp}/run_bounded.XXXXXX") \
+    || { _rb_m=''; _rb_say "mktemp failed"; return 125; }
+  { ( exec setsid "$@" ) <&9 9<&- & } 9<&0
+  _rb_sid=$!
+  RUN_BOUNDED_SID=$_rb_sid
+  # shellcheck disable=SC2016  # the timer's own sh expands these
+  ( exec setsid sh -c 'sleep "$1"; echo t >"$2"; kill -TERM "-$3"
+      sleep "$4"; kill -KILL "-$3"' _ "$_rb_t" "$_rb_m" "$_rb_sid" "$_rb_k" ) \
+    >/dev/null 2>&1 &
+  _rb_w=$!
+  wait "$_rb_sid" 2>/dev/null && _rb_r=0 || _rb_r=$?
+  kill -KILL "-$_rb_w" 2>/dev/null || kill -KILL "$_rb_w" 2>/dev/null || :
+  wait "$_rb_w" 2>/dev/null || :
+  _rb_to=''
+  [ ! -s "$_rb_m" ] || _rb_to=1
+  rm -f -- "$_rb_m"
+  _rb_w='' _rb_m=''
+  # -d: what CMD left is meant to outlive it; not even looked at.
+  if [ -n "$_rb_dm" ] && [ -z "$_rb_to" ]; then
+    RUN_BOUNDED_SID=''
+    return "$_rb_r"
+  fi
+  # What is left gets 2s to end; after a timeout the rest of the session
+  # gets -k to act on its TERM (the leader dying ends the wait, not the
+  # grace), so a child tidying up is not cut short by the KILL.
+  _rb_i=0 _rb_lim=20
+  [ -z "$_rb_to" ] \
+    || _rb_lim=$(awk -v s="$_rb_k" 'BEGIN { printf "%d", s * 10 }')
+  _rb_scan
+  while [ -n "$_rb_out" ] && [ "$_rb_i" -lt "$_rb_lim" ]; do
+    sleep 0.1; _rb_i=$((_rb_i + 1)); _rb_scan
+  done
+  kill -KILL "-$_rb_sid" 2>/dev/null || :
+  RUN_BOUNDED_SID=''
+  # A timeout is a timeout even when CMD caught the TERM and exited 0.
+  if [ -n "$_rb_to" ]; then
+    _rb_say "$_rb_n TIMED OUT after ${_rb_t}s: its session was killed"
+    return 124
+  fi
+  [ -n "$_rb_out" ] || return "$_rb_r"
+  _rb_say "$_rb_n LEFT RUNNING when it exited:${_rb_out%,}; killed"
+  [ -z "$_rb_l" ] || [ "$_rb_r" != 0 ] || return 123
+  return "$_rb_r"
+}

@@ -14,6 +14,12 @@ set -eu
 . "$(dirname "$0")/harness_lib"
 . "$(dirname "$0")/scenario_lib"
 scenario_init due
+# FIXTURES RUN IN A SESSION OF THEIR OWN (setsid, which does not fork for a
+# background job: $! and comm are the script's), so their `sleep` child is
+# reaped with its group, whatever signal the code under test sent the script.
+FIXG=
+scratch_on_exit 'for _g in $FIXG; do kill -KILL "-$_g" 2>/dev/null || :; done'
+
 
 # A due hook prints SECONDS on stdout. Anything else means "no opinion".
 duehook() {   # <edge> <name> <stdout>
@@ -471,8 +477,8 @@ esac
 unset VIGILANCE_IDLE_STARTED
 printf '#!/bin/sh\nsleep 45\n' > "$T/vig-fake-idle"
 chmod +x "$T/vig-fake-idle"
-"$T/vig-fake-idle" &
-_fakepid=$!
+setsid "$T/vig-fake-idle" &
+_fakepid=$!; FIXG="$FIXG $_fakepid"
 _i=0
 while [ "$_i" -lt 60 ]; do
   grep -qxF vig-fake-idle "/proc/$_fakepid/comm" 2>/dev/null && break

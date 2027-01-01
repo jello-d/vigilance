@@ -41,7 +41,7 @@ shim_init "$T/shim" "$T/calls"
 shim_count awk sed date cat head tail tr cut grep wc cksum basename dirname \
   mkdir rm ln mv cp timeout sort uniq stat id hostname sleep pgrep pkill \
   systemctl loginctl readlink find xargs touch chmod comm expr od logger \
-  notify-send systemd-cat busctl
+  notify-send systemd-cat busctl setsid mktemp sh
 SHIM=$(shim_path)
 
 # ONE MEASUREMENT: a lock+unlock pair with N no-op hooks on each edge, from a
@@ -77,7 +77,12 @@ _measure() {   # <hooks per edge> -> prints the total external count
       "$VIGILANT" go "$_m_v" >/dev/null 2>>"$T/stderr" \
       || { printf 'CROSSING FAILED (go %s)\n' "$_m_v" >&2; return 1; }
   done
-  wc -l < "$T/calls" | tr -d ' '
+  # THE TIMER'S sh AND sleep ARE A RACE, not a cost: run_bounded kills each
+  # hook's timer when the hook exits, and whether the timer had exec'd them
+  # yet is timing (measured: 1 to 2 of each for 4 hook runs). Counted apart
+  # (_timer) and bounded there, so the two checks below stay exact.
+  awk '$0 == "sh" || $0 == "sleep" { next } { n++ } END { print n + 0 }' \
+    "$T/calls"
 }
 
 # --- 1. THE PRECONDITIONS, or every number below is about nothing -----------
@@ -89,14 +94,17 @@ $(tail -3 "$T/stderr" 2>/dev/null)"
 _ran=$(wc -l < "$T/m2/ran" | tr -d ' ')
 [ "$_ran" = 4 ] || fail "expected 4 hook runs (2 hooks x 2 edges), saw $_ran.
 The count below would be measuring a traversal that did not happen"
-# AND THE BOUND WAS IN FORCE. Without this the file would happily certify a
-# cheaper runner that had stopped wrapping its hooks in `timeout`: a cost
-# reduction that is a safety regression, and the one this test could be read as
+# AND THE BOUND WAS IN FORCE, and it is the SESSION bound (run-bounded,
+# which setsids each hook), not the timeout(1) fallback. Without this the file
+# would happily certify a cheaper runner that had stopped bounding its hooks,
+# or had fallen back to a bound that misses their children: a cost reduction
+# that is a safety regression, and the one this test could be read as
 # encouraging.
-_tmo=$(grep -c '^timeout$' "$T/calls" 2>/dev/null) || :; _tmo=${_tmo:-0}
-[ "$_tmo" -ge 4 ] || fail "the per-hook `timeout` bound did not run ($_tmo of 4
-hook invocations). Either the shim list lost `timeout` or the runner stopped
-bounding its hooks; the second is a security regression this must not pass"
+_tmo=$(grep -c '^setsid$' "$T/calls" 2>/dev/null) || :; _tmo=${_tmo:-0}
+[ "$_tmo" -ge 4 ] || fail "the per-hook session bound did not run (setsid
+$_tmo times for 4 hook invocations). Either the shim list lost setsid or the
+runner stopped bounding its hooks in a session; the second is a security
+regression this must not pass"
 
 # --- 2. THE MARGINAL COST PER HOOK, which is the invariant ------------------
 # The historical defect added ONE spawn per hook per edge. A total alone cannot
@@ -108,16 +116,29 @@ bounding its hooks; the second is a security regression this must not pass"
 # and the bound (`timeout`), and writing the guard is what made the first
 # three visible as forks that the shell does for nothing. Only the bound is
 # unavoidable, and it is the one that must never be optimised away.
+_timer=$(awk '$0 == "sh" || $0 == "sleep" { n++ } END { print n + 0 }' \
+  "$T/calls")
+[ "$_timer" -le 8 ] || fail "the session bound's timers ran sh or sleep
+$_timer times for 4 hook runs; at most one of each per hook is its cost"
 _n8=$(_measure 8) || fail "the 8-hook crossing failed"
 # IN TENTHS, because the honest figure is not a whole number and rounding hides
 # a regression. The per-hook state dir is created only when missing, and a hook
 # wired on two edges shares one state dir, so the `mkdir` is paid on the first
 # crossing and not the second: 1.5 per hook run, not 2.
+#
+# RE-DERIVED 2027-01-01, 1.5 -> 4.5: the bound became a SESSION per hook
+# (libexec/run-bounded, agent-tools' run_bounded), because timeout(1)'s KILL
+# reached the hook alone and left its TERM-ignoring children running. Each
+# hook run swaps one `timeout` for setsid twice (the hook, its timer), mktemp
+# and rm (1.5 per hook: the temp file's rm), plus the timer's sh and sleep,
+# counted apart above as the race they are. Measured in the jail: about 2ms a
+# hook over timeout(1). Deliberate: the cheaper bound did not bound what
+# matters.
 _slope=$(( (_n8 - _n2) * 10 / (16 - 4) ))
-[ "$_slope" -le 15 ] || fail "the runner now spawns $(( _slope / 10 )).$((
-_slope % 10 )) external commands per hook run, against a ceiling of 1.5. With 8
+[ "$_slope" -le 45 ] || fail "the runner now spawns $(( _slope / 10 )).$((
+_slope % 10 )) external commands per hook run, against a ceiling of 4.5. With 8
 hooks across two edges that is $(( _slope * 16 / 10 )) forks on the security
-path where 24 is the measured budget. This is the exact shape of the regression
+path where 72 is the measured budget. This is the exact shape of the regression
 this file exists for: a helper called once per hook per edge that runs a program
 instead of using the shell.
 
@@ -133,8 +154,11 @@ do not nudge the number. n2=$_n2 n8=$_n8"
 # did (`  acted lock: 2 done`), one record per edge at _log's 3 commands, so
 # a pair pays 6. Deliberate: a crossing whose hooks all declined read as a
 # clean wake, and the record is what says otherwise.
-[ "$_n2" -le 42 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
-$_n2 external commands, against 42 measured. The slope is unchanged, so this is
+# RE-DERIVED 2027-01-01, 42 -> 56: the session bound's per-hook cost (4 hook
+# runs at +3, above) and one `readlink -f` per invocation, which is how the
+# runner finds libexec/run-bounded through the /usr/local/bin link.
+[ "$_n2" -le 56 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
+$_n2 external commands, against 56 measured. The slope is unchanged, so this is
 STARTUP work: something the runner does once per invocation got more expensive,
 and every crossing pays it. Re-derive deliberately rather than raising it."
 

@@ -238,15 +238,19 @@ Hooks are **time-bounded**. They run in lexical order and the lock provider is
 not first, so a hook that hangs blocks every later hook on its edge, including
 the one that locks the screen. Under `lock-on-sleep.service` that removes the
 guarantee outright: systemd kills the unit at its 25s timeout and nothing can
-veto a suspend, so the box sleeps unlocked. Each hook therefore runs under
-`timeout(1)` with a SIGKILL backstop, defaulting to 10s and set by
-`VIGILANCE_HOOK_TIMEOUT` (`0` disables). The same bound covers `alert.d`, which
-is reached from a hook failure: a notifier that hangs would otherwise block the
-very edge whose failure raised it. If `timeout(1)` is missing the bound is
-silently gone, so `vigilant report` warns. The `audit.d` tier has its own larger
-budget (`VIGILANCE_AUDIT_TIMEOUT`, 60s): it reads an external event log and is
-legitimately slower than anything on the lock path, and sharing the edge bound
-would retire the forensic tier by crying wolf.
+veto a suspend, so the box sleeps unlocked. Each hook therefore runs in a
+session of its own (`libexec/run-bounded`, agent-tools' `run_bounded`), and a
+timeout kills that whole session with a SIGKILL backstop, defaulting to 10s
+and set by `VIGILANCE_HOOK_TIMEOUT` (`0` disables). What a hook that EXITED
+started on purpose (a locker) is left alone, because killing a locker unlocks
+the screen. The same bound covers `alert.d`, which is reached from a hook
+failure: a notifier that hangs would otherwise block the very edge whose
+failure raised it. With no `setsid` the bound falls back to `timeout(1)`,
+whose SIGKILL reaches the hook but not a child ignoring TERM, and with neither
+it is gone; `vigilant report` warns of both. The `audit.d` tier has its own
+larger budget (`VIGILANCE_AUDIT_TIMEOUT`, 60s): it reads an external event log
+and is legitimately slower than anything on the lock path, and sharing the
+edge bound would retire the forensic tier by crying wolf.
 
 `report` also compares the **edge budget** against `lock-on-sleep.service`'s
 `TimeoutStartSec`: two numbers in two files that must relate, with nothing

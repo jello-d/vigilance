@@ -57,19 +57,21 @@ expect_rc 0
 expect_depth open
 expect_record "unlock lock 10-tell"
 
-# --- A MISSING timeout(1) is a DEGRADED guarantee, and must be said ---------
-# The hook bound is implemented with timeout(1). On a box without it, HOOK_TMO
-# is empty and every hook runs unbounded again: the guarantee silently absent
-# rather than merely unavailable. That is this project's whole subject: a thing
-# that cannot do its job reporting nothing at all.
+# --- A MISSING BOUND is a DEGRADED guarantee, and must be said --------------
+# The hook bound is run-bounded (a session per hook, needing setsid), else
+# timeout(1). On a box with neither, HOOK_TMO is empty and every hook runs
+# unbounded again: the guarantee silently absent rather than merely
+# unavailable. That is this project's whole subject: a thing that cannot do
+# its job reporting nothing at all.
 #
-# Tested with a PATH that genuinely lacks it (a symlink farm minus timeout)
+# Tested with a PATH that genuinely lacks them (a symlink farm minus both)
 # rather than by stubbing the probe, so what is asserted is the real resolution.
 mkdir -p "$T/nb"
 ln -s /usr/bin/* "$T/nb/" 2>/dev/null || true
-rm -f "$T/nb/timeout"
-[ ! -e "$T/nb/timeout" ] || fail "the fixture still has timeout(1) on PATH, so
-the assertion below is not testing the absent case"
+rm -f "$T/nb/timeout" "$T/nb/setsid"
+[ ! -e "$T/nb/timeout" ] && [ ! -e "$T/nb/setsid" ] || fail "the fixture
+still has timeout(1) or setsid on PATH, so the assertion below is not testing
+the absent case"
 
 _out=$(PATH="$T/nb" "$VIGILANT" report 2>&1) || true
 case "$_out" in
@@ -79,6 +81,19 @@ case "$_out" in
 silently gone on that box: a hook that hangs blocks every later hook on its
 edge, including the lock provider, and nothing anywhere says the guarantee is
 not in force" ;;
+esac
+
+# With timeout(1) but no setsid the hook is bounded and its children are
+# not: said too, since that is the gap the session bound exists to close.
+mkdir -p "$T/ns"
+ln -s /usr/bin/* "$T/ns/" 2>/dev/null || true
+rm -f "$T/ns/setsid"
+_out=$(PATH="$T/ns" "$VIGILANT" report 2>&1) || true
+case "$_out" in
+  *"bounded by timeout(1) alone (no setsid on PATH)"*) ;;
+  *) printf '%s\n' "$_out" >&2
+     fail "with no setsid, report did not say that a timed-out hook's children
+outlive the timeout(1) bound" ;;
 esac
 
 # ...and an EXPLICIT opt-out is quiet. VIGILANCE_HOOK_TIMEOUT=0 also leaves

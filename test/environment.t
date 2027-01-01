@@ -65,8 +65,13 @@ lock cannot serialise anything and every hook is back to racing its own twin"
 # covered.
 if command -v timeout >/dev/null 2>&1; then
   _t0=$(date +%s)
-  timeout -k 1 1 sh -c 'trap "" TERM; sleep 30' >/dev/null 2>&1 || true
+  # The sleep is a CHILD, so it outlives its killed shell (uutils timeout
+  # signals only the shell): its pid is kept and it is reaped below. It
+  # ignores TERM too (inherited), so the reap is KILL.
+  timeout -k 1 1 sh -c 'trap "" TERM; sleep 30 & echo $! > "$1"; wait' _ \
+    "$T/env2.pid" >/dev/null 2>&1 || true
   _el=$(( $(date +%s) - _t0 ))
+  kill -KILL "$(cat "$T/env2.pid" 2>/dev/null)" 2>/dev/null || true
   [ "$_el" -le 5 ] || fail "timeout -k took ${_el}s to kill a child that
 ignores SIGTERM. The hook bound is then advisory, and a hook that traps TERM
 can hold the lock edge open past the suspend unit's deadline"
@@ -93,9 +98,13 @@ fi
 # RELIES on is the file path being bounded, and that holds on both.
 if command -v timeout >/dev/null 2>&1; then
   _t0=$(date +%s)
-  timeout -k 1 1 sh -c 'trap "" TERM; sleep 8 &
-                        sleep 30' > "$T/cap" 2>&1 || true
+  timeout -k 1 1 sh -c 'trap "" TERM; sleep 8 & echo $! > "$1"
+                        sleep 30 & echo $! >> "$1"; wait' _ \
+    "$T/env3.pid" > "$T/cap" 2>&1 || true
   _el=$(( $(date +%s) - _t0 ))
+  for _p in $(cat "$T/env3.pid" 2>/dev/null); do
+    kill -KILL "$_p" 2>/dev/null || true
+  done
   [ "$_el" -le 5 ] || fail "a bounded command captured THROUGH A FILE still took
 ${_el}s. Then no hook is bounded on this box: one that leaves a child holding
 stdout can hold the lock edge open until systemd reaps the suspend unit, and

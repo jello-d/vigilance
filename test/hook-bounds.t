@@ -121,6 +121,79 @@ legitimately slower than the lock path allows, and reporting that as a broken
 source is how a forensic tier stops being read"
 rm -rf "$VIGILANCE_HOOK_ROOT/audit.d"
 
+# --- 5. the bound reaches the hook's CHILDREN, and spares a daemon --------
+# timeout(1)'s TERM reaches the hook's children but its -k KILL only the hook
+# (measured, uutils 0.10.0), so a timed-out hook's child that ignores TERM
+# lived on. The kid here ignores it (inherited), the shape that tells. The
+# session bound kills it with the hook. But a hook that EXITS having started
+# something on purpose (the direct locker, the waker) must keep it: -d. Both
+# halves, because a bound that killed leftovers would unlock the screen, and
+# one that spared a TIMED-OUT hook's child would leave its work running.
+_kid=$VIGILANCE_HOOK_ROOT/lock.d/10-kid
+mkdir -p "$(dirname "$_kid")"
+cat > "$_kid" <<EOF
+#!/bin/sh
+trap "" TERM
+sleep 40 >/dev/null 2>&1 &
+echo \$! > $T/kid.pid
+sleep 25
+EOF
+chmod +x "$_kid"
+go open
+VIGILANCE_HOOK_TIMEOUT=2 "$VIGILANT" go lock >/dev/null 2>>"$T/stderr" || true
+_kp=$(cat "$T/kid.pid" 2>/dev/null || true)
+[ -n "$_kp" ] || fail "fixture: the timed-out hook never started its child"
+_i=0
+while [ "$_i" -lt 20 ] && kill -0 "$_kp" 2>/dev/null; do
+  sleep 0.1; _i=$((_i + 1))
+done
+if kill -0 "$_kp" 2>/dev/null; then
+  kill "$_kp" 2>/dev/null || true
+  fail "a timed-out hook's CHILD outlived the bound (pid $_kp). The bound
+killed the hook and left what it started running; it must end the hook's
+whole session"
+fi
+rm -f "$_kid" "$T/kid.pid"
+
+_dmn=$VIGILANCE_HOOK_ROOT/lock.d/10-daemon
+cat > "$_dmn" <<EOF
+#!/bin/sh
+sleep 40 >/dev/null 2>&1 &
+echo \$! > $T/dmn.pid
+EOF
+chmod +x "$_dmn"
+go open
+VIGILANCE_HOOK_TIMEOUT=2 "$VIGILANT" go lock >/dev/null 2>>"$T/stderr" || true
+_dp=$(cat "$T/dmn.pid" 2>/dev/null || true)
+[ -n "$_dp" ] || fail "fixture: the daemon hook never started its daemon"
+sleep 3   # past run_bounded's own 2s leftover grace
+if ! kill -0 "$_dp" 2>/dev/null; then
+  fail "a hook that EXITED 0 lost the daemon it started (pid $_dp). A
+direct locker is exactly that shape, and killing it unlocks the screen"
+fi
+kill "$_dp" 2>/dev/null || true
+rm -f "$_dmn" "$T/dmn.pid"
+
+# The FALLBACK still bounds the hook itself, SIGKILL included (the hook
+# ignores TERM), when there is no run-bounded to use.
+# Its child is the gap the fallback admits to, so it is reaped here by pid.
+printf '#!/bin/sh\ntrap "" TERM INT\nsleep 25 &\necho $! > %s/fb.pid\nwait\n' \
+  "$T" > "$VIGILANCE_HOOK_ROOT/lock.d/10-hangs"
+chmod +x "$VIGILANCE_HOOK_ROOT/lock.d/10-hangs"
+go open
+_s=$(date +%s)
+VIGILANCE_BOUNDER=$T/no-bounder VIGILANCE_HOOK_TIMEOUT=2 "$VIGILANT" go lock \
+  >/dev/null 2>>"$T/stderr" || true
+_bounded "timeout(1) fallback" "$(( $(date +%s) - _s ))"
+kill -KILL "$(cat "$T/fb.pid" 2>/dev/null)" 2>/dev/null || true
+rm -f "$VIGILANCE_HOOK_ROOT/lock.d/10-hangs" "$T/fb.pid"
+
+# And the fallback says what it gives up: no session bound, a report WARN.
+_r=$(VIGILANCE_BOUNDER=$T/no-bounder "$VIGILANT" report 2>/dev/null || true)
+case $_r in *"bounded by timeout(1) alone (no run-bounded at"*) ;; *)
+  fail "with no run-bounded, report did not WARN that a timed-out hook's
+children outlive it" ;; esac
+
 # --- 4. AND THE RATCHET: no new exec site may appear unbounded --------------
 # Four of the five tiers were found by reading the source, not by a failing
 # test, because each looked fine in isolation. A fifth loop added later would

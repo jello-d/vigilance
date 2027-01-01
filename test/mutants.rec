@@ -131,14 +131,26 @@ t screen-dark lock-blank
 = hook-bound-removed
 f bin/vigilant
 t hook-bounds
--   HOOK_TMO="timeout -k 2 $HOOK_TIMEOUT"
-+   HOOK_TMO=
+- if [ "$HOOK_TIMEOUT" != 0 ]; then HOOK_TMO=$(_tmo_for "$HOOK_TIMEOUT"); fi
++ HOOK_TMO=
 
 = hook-bound-loses-sigkill
 f bin/vigilant
 t hook-bounds
--   HOOK_TMO="timeout -k 2 $HOOK_TIMEOUT"
-+   HOOK_TMO="timeout $HOOK_TIMEOUT"
+-     timeout) printf '%s' "timeout -k 2 $1" ;;
++     timeout) printf '%s' "timeout $1" ;;
+
+= hook-bound-kills-a-daemon
+f bin/vigilant
+t hook-bounds
+-     session) printf '%s' "$HOOK_BOUNDER -d -q -k 2 $1" ;;
++     session) printf '%s' "$HOOK_BOUNDER -q -k 2 $1" ;;
+
+= hook-bound-spares-a-timed-out-child
+f bin/vigilant
+t hook-bounds
+-     *) HOOK_BOUND=session ;;
++     *) HOOK_BOUND=timeout ;;
 
 = ascent-becomes-blockable
 f bin/vigilant

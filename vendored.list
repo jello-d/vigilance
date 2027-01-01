@@ -15,9 +15,11 @@ test/jail  agent-tools  lib/test/jail
   sha256 90897df1a936e4aa82c7e3959e16a340613c1c2a902672a473ea096cedbfc13a
   mode exec
 test/run  agent-tools  lib/test/run
-  sha256 e2105c55ef8f50053f70d61b3be80e50a8184cc19bb5afa2f1c949a6397e34b7
+  sha256 93ca7f3b69f85d4932860103f841dee3bc84ffbb08bbe9ef025cfeecf797f575
   mode exec
 test/scratch_lib  agent-tools  lib/test/scratch_lib
   sha256 b1af801528166ec63a5e36ea92c0c56ec444707579720e116be245a6e5de78ea
 lib/deps_lib  shared-notes  _deps_lib
   sha256 0356422ef9754723542845a7cc0e01acabdbaff9d9e3b76b6269376fb221b87a
+lib/bound_lib  agent-tools  lib/test/session_lib
+  sha256 861a9e92a9f540f330cd276a601c5898683aeeccd079130411dd5fbc41fb68ec

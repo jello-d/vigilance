@@ -18,6 +18,12 @@
 set -eu
 . "$(dirname "$0")/harness_lib"
 harness_init swayidle-mgr
+# FIXTURES RUN IN A SESSION OF THEIR OWN (setsid, which does not fork for a
+# background job: $! and comm are the script's), so their `sleep` child is
+# reaped with its group, whatever signal the code under test sent the script.
+FIXG=
+scratch_on_exit 'for _g in $FIXG; do kill -KILL "-$_g" 2>/dev/null || :; done'
+
 
 mkdir -p "$T/bin" "$T/run" "$T/state"
 PIDFILE=$T/run/swayidle.pid
@@ -62,8 +68,8 @@ cmd_stop"
 }
 
 # --- 1. OURS dies by pid, with no sweep -------------------------------------
-"$T/bin/swayidle" 60 &
-_ours=$!
+setsid "$T/bin/swayidle" 60 &
+_ours=$!; FIXG="$FIXG $_ours"
 printf '%s\n' "$_ours" > "$PIDFILE"
 : > "$PKILL_LOG"
 run_stop >/dev/null 2>&1
@@ -80,8 +86,8 @@ it is what would take out an unrelated idle client"
 # A pidfile outlives its process and the number gets reused. Signalling it
 # blind would kill whatever inherited the number, which on a busy box is a
 # coin flip, and the failure would look like something else entirely.
-"$T/bin/notswayidle" 60 &
-_other=$!
+setsid "$T/bin/notswayidle" 60 &
+_other=$!; FIXG="$FIXG $_other"
 printf '%s\n' "$_other" > "$PIDFILE"
 run_stop >/dev/null 2>&1
 sleep 1

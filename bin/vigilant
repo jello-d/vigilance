@@ -1599,11 +1599,38 @@ HOOK_NA=78
 HOOK_SKIP=75
 
 HOOK_TIMEOUT=${VIGILANCE_HOOK_TIMEOUT:-10}
-HOOK_TMO=
-if [ "$HOOK_TIMEOUT" != 0 ] && command -v timeout >/dev/null 2>&1; then
-  # -k, or the bound is advisory: a hook ignoring SIGTERM must still die.
-  HOOK_TMO="timeout -k 2 $HOOK_TIMEOUT"
+# THE BOUND REACHES THE HOOK'S CHILDREN. libexec/run-bounded runs each hook
+# in a session of its own and kills the whole session on a timeout; -d keeps
+# what a hook that EXITED started on purpose (a locker: killing it unlocks),
+# -q leaves the hook's stderr its own, -k 2 so a hook ignoring SIGTERM still
+# dies. timeout(1) is the fallback (no setsid, no run-bounded): its -k KILL
+# reaches the hook alone, so a child ignoring TERM outlives it (uutils
+# 0.10.0), and report WARNs.
+_vig_real=$(readlink -f "$0" 2>/dev/null || true)
+HOOK_BOUNDER=${VIGILANCE_BOUNDER:-${_vig_real%/*}/../libexec/run-bounded}
+HOOK_BOUND=          # session | timeout | empty: how a hook is bounded
+HOOK_BOUND_WHY=      # why it is not a session, for report
+if [ ! -x "$HOOK_BOUNDER" ]; then
+  HOOK_BOUND_WHY="no run-bounded at $HOOK_BOUNDER"
+elif ! command -v setsid >/dev/null 2>&1; then
+  HOOK_BOUND_WHY="no setsid on PATH"
+else
+  case $HOOK_BOUNDER in
+    *[[:space:]]*) HOOK_BOUND_WHY="its path has a space: $HOOK_BOUNDER" ;;
+    *) HOOK_BOUND=session ;;
+  esac
 fi
+if [ -z "$HOOK_BOUND" ] && command -v timeout >/dev/null 2>&1; then
+  HOOK_BOUND=timeout
+fi
+_tmo_for() {   # <secs> -> the bound's argv prefix, or empty
+  case $HOOK_BOUND in
+    session) printf '%s' "$HOOK_BOUNDER -d -q -k 2 $1" ;;
+    timeout) printf '%s' "timeout -k 2 $1" ;;
+  esac
+}
+HOOK_TMO=
+if [ "$HOOK_TIMEOUT" != 0 ]; then HOOK_TMO=$(_tmo_for "$HOOK_TIMEOUT"); fi
 
 # The AUDIT tier gets its own, larger budget. It reads external event sources:
 # the shipped one runs journalctl over a day of records, and a big journal
@@ -1612,9 +1639,7 @@ fi
 # hang does.
 AUDIT_TIMEOUT=${VIGILANCE_AUDIT_TIMEOUT:-60}
 AUDIT_TMO=
-if [ "$AUDIT_TIMEOUT" != 0 ] && command -v timeout >/dev/null 2>&1; then
-  AUDIT_TMO="timeout -k 2 $AUDIT_TIMEOUT"
-fi
+if [ "$AUDIT_TIMEOUT" != 0 ]; then AUDIT_TMO=$(_tmo_for "$AUDIT_TIMEOUT"); fi
 
 _run_hooks() {   # edge from [suffix]
   _edge=$1; _from=$2; _sfx=${3:-}
@@ -4938,8 +4963,12 @@ _rep_wiring() {
   # this the guarantee would be present on every box that has coreutils and
   # absent, with no trace, on one that does not.
   if [ -z "$HOOK_TMO" ] && [ "$HOOK_TIMEOUT" != 0 ]; then
-    _r_warn "no timeout(1) on PATH: hooks run UNBOUNDED. A hook that hangs"\
-" blocks every later hook on its edge, including the lock provider"
+    _r_warn "no timeout(1) on PATH and $HOOK_BOUND_WHY: hooks run UNBOUNDED."\
+" A hook that hangs blocks every later hook on its edge, including the lock"\
+" provider"
+  elif [ "$HOOK_BOUND" = timeout ]; then
+    _r_warn "hooks are bounded by timeout(1) alone ($HOOK_BOUND_WHY): a"\
+" timed-out hook's children outlive it"
   fi
   _ab=$(_ascent_blocks)
   if [ -n "$_ab" ]; then

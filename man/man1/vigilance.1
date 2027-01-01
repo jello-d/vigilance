@@ -1349,7 +1349,18 @@ asks wayfire's
 .SS Policy and bounds
 .TP
 .B VIGILANCE_HOOK_TIMEOUT
-per-hook bound, seconds (default 10)
+per-hook bound, seconds (default 10). Each hook runs in a session of its own
+.RI ( libexec/run\-bounded ,
+agent\-tools' run_bounded), and a timeout kills that whole session; what a
+hook that exited started on purpose (a locker) is left alone. With no
+.B setsid
+it falls back to
+.BR timeout (1),
+which does not reach the hook's children, and report WARNs
+.TP
+.B VIGILANCE_BOUNDER
+the run\-bounded command (default the package's own); a test seam for the
+fallback
 .TP
 .B VIGILANCE_SLEEP_LOCK_BOUND
 the logind listener's bound on locking and verifying before sleep, seconds
