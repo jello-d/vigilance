@@ -36,9 +36,13 @@ kind, and does the same.
 
 1. GLOBAL PLACEMENT, NO RUNTIME ROOT. The user units (`vigilance-logind`,
    the enforce and audit timers, swayidle-mgr's) go in `/etc/systemd/user`,
-   `systemctl --global enable`. The locker wiring (`lock.d`, the provider)
-   moves to machine scope, `/etc/vigilance/hooks`. Root places files once;
-   every process runs as the session's user. User scope stays for additions.
+   `systemctl --global enable`. The locker wiring (`lock.d`, the provider,
+   `locker-up`, mute) moves to SESSION DEFAULTS, `/etc/xdg/vigilance/hooks`,
+   read AS the user layer and merged with it by name (the /etc/xdg/autostart
+   pattern), NOT to machine scope: machine hooks go down after every user
+   hook, which would put the provider behind mute-on-lock. Root places files
+   once; every process runs as the session's user. User scope stays for
+   additions and overrides (a same-name entry shadows, /dev/null masks).
 2. ACTIVATED PER SESSION, BY DESKTOP. Bound to `graphical-session.target`
    (started after the compositor imports its environment; a `default.target`
    unit starts before `XDG_CURRENT_DESKTOP` arrives), plus an
@@ -92,8 +96,8 @@ kind, and does the same.
    An inactive session still LOCKS and sets LockedHint, so two sessions
    never fight over the hardware. Act and verify tiers only; the locker
    provider and `locker-up` act for the session, not the seat, and run in
-   either scope (the runner's SESSION_HOOKS), so lock.d can move to machine
-   scope without an inactive session losing its lock. A session becoming
+   either scope (the runner's SESSION_HOOKS), so even a provider wired at
+   machine scope keeps an inactive session's lock. A session becoming
    Active again (a VT switch) triggers a full verify of its current rung,
    whose drift
    repair re-asserts that session's hardware state.
@@ -130,7 +134,8 @@ n/a for `greeter` even without that.
 1. vigilance ships the listener's inhibitor, resume handling, scoping and
    checks while both system units still exist. Double work is harmless:
    `atleast` / `atmost` are idempotent and the crossing lock serialises.
-2. tackup places the units globally and moves `lock.d` to machine scope,
+2. tackup places the units globally and moves the session rows to
+   `/etc/xdg/vigilance/hooks`, retiring its user copies in the same run,
    then verifies live: the inhibitor held, one real suspend audited.
 3. tackup stops installing `lock-on-sleep.service` and
    `vigilance-resume.service`, and its check refuses either one installed.
@@ -143,7 +148,7 @@ n/a for `greeter` even without that.
   rule for machine-scope hooks, the ExecCondition helper and desktop
   list, LockedHint from verify, the enforce checks, deleting the two units,
   the VM tests.
-- tackup: global placement and `--global enable`, `lock.d` at machine scope,
+- tackup: global placement and `--global enable`, the session defaults,
   the InhibitDelayMaxSec drop-in, the desktop-list file, removing the two
   system units from its wiring, the live verification.
 

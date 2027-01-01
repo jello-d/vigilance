@@ -46,7 +46,17 @@ harness_init() {   # <name>
     *" systemd "*) ;;
     *) export VIGILANCE_RUN_DIR="${VIGILANCE_RUN_DIR:-$T/run}" \
          VIGILANCE_LOG="${VIGILANCE_LOG:-$T/vigilance.log}"
-       mkdir -p "$VIGILANCE_RUN_DIR" ;;
+       mkdir -p "$VIGILANCE_RUN_DIR"
+       # And the session defaults: the box's /etc/xdg/vigilance/hooks (and
+       # its login.defs, which decides who reads them) are host facts.
+       # Absent by default; a test wanting the layer builds it here, owned
+       # by itself (VIGILANCE_SESSION_HOOKS_UID, not root).
+       printf 'SYS_UID_MAX 999\n' > "$T/login.defs"
+       : "${VIGILANCE_SESSION_HOOKS:=$T/xdg-hooks}"
+       export VIGILANCE_SESSION_HOOKS \
+         VIGILANCE_LOGIN_DEFS="${VIGILANCE_LOGIN_DEFS:-$T/login.defs}" \
+         VIGILANCE_SESSION_HOOKS_UID="${VIGILANCE_SESSION_HOOKS_UID:-$(id -u)}"
+       ;;
   esac
 }
 pass() { printf 'ok   %s%s\n' "$TEST_NAME" "${1:+ ($1)}"; }

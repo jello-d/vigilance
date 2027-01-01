@@ -11,7 +11,8 @@ set -eu
 . "$(dirname "$0")/scenario_lib"
 scenario_init psr
 
-_psr() { "$VIGILANT" report 2>&1 | grep -i 'PSR' || true; }
+# T (vigilance-psr.XXXXXX) is masked: a path is not a PSR line.
+_psr() { "$VIGILANT" report 2>&1 | sed "s|$T|<T>|g" | grep -i 'PSR' || true; }
 
 # --- no eDP connector: nothing to say, on every desktop --------------------
 printf '%s\n' '2026-12-17T15:01:06-05:00 h kernel: xe: [drm] *ERROR* Timed out'\

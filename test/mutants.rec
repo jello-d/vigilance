@@ -1988,3 +1988,57 @@ f bin/vigilant
 t outstanding
 -     *"'"*|*"
 +     *"@@never@@"*|*"
+
+= session-default-runs-despite-a-shadow
+f bin/vigilant
+t session-defaults
+-       if ! _hook_shadowed "$_huh"; then _hus="$_hus$_huh
++       if true; then _hus="$_hus$_huh
+
+= session-defaults-reach-a-system-user
+f bin/vigilant
+t session-defaults
+- if [ "$_uid" -le "$_sum_m" ]; then
++ if false; then
+
+= session-defaults-group-writable-is-read
+f bin/vigilant
+t session-defaults
+-     \( ! -user "${VIGILANCE_SESSION_HOOKS_UID:-0}" -o -perm /022 \) -print \
++     \( ! -user "${VIGILANCE_SESSION_HOOKS_UID:-0}" \) -print \
+
+= session-defaults-foreign-owner-is-read
+f bin/vigilant
+t session-defaults
+-     \( ! -user "${VIGILANCE_SESSION_HOOKS_UID:-0}" -o -perm /022 \) -print \
++     \( -perm /022 \) -print \
+
+= a-mask-reads-as-blocked
+f bin/vigilant
+t session-defaults
+-     if [ "$1" = "$HOOK_ROOT" ] && _hook_masked "$_bh"; then continue; fi
++     if false; then continue; fi
+
+= the-user-layer-ascent-is-not-reversed
+f bin/vigilant
+t session-defaults
+-   if [ "$3" = desc ]; then _hur=-r; fi
++   if false; then _hur=-r; fi
+
+= two-lock-providers-pass
+f bin/vigilant
+t session-defaults
+-   if [ "$_rsl_c" -gt 1 ]; then
++   if [ "$_rsl_c" -gt 2 ]; then
+
+= an-identical-copy-reads-as-override
+f bin/vigilant
+t session-defaults
+-            || cmp -s -- "$_rsl_u" "$_rsl" 2>/dev/null; then
++            || false; then
+
+= an-unsafe-session-root-is-not-alerted
+f bin/vigilant
+t session-defaults
+-   [ -n "$SESSION_HOOK_UNSAFE" ] || return 0
++   return 0

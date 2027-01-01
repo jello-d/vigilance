@@ -541,6 +541,27 @@ Peripherals belong to the machine.
 .I ~/.config/vigilance/hooks
 USER scope, no privilege needed. Locking, audio and notifications belong to a
 user.
+.TP
+.I /etc/xdg/vigilance/hooks
+SESSION DEFAULTS: root\-owned, read AS the user scope by every user's session
+(the
+.I /etc/xdg/autostart
+pattern), so a new user gets the locker with no wiring of their own. Merged
+with the user tree by name: a user entry of the same name SHADOWS the default
+(a link to
+.I /dev/null
+masks it), so one name never runs twice. One fixed path, not a
+.B XDG_CONFIG_DIRS
+search, which would let an unplaced directory win.
+Never read by a system user (uid up to SYS_UID_MAX in
+.IR /etc/login.defs ,
+the rule
+.B ConditionUser=!@system
+applies), so not by the greeter. Refused WHOLE if any entry or link target is
+not root\-owned or is writable by group or others: every user runs these.
+.B report
+names each shadowing entry as MASK, REDUNDANT (the same code: remove it) or
+OVERRIDE, and fails two lock providers on one edge.
 .PP
 A greeter session needs no configuration of its own: it simply has no user root,
 so it gets the machine hooks and nothing else. The machine scope is the LOWER
@@ -986,6 +1007,15 @@ user hook tree (default ~/.config/vigilance/hooks)
 .TP
 .B VIGILANCE_MACHINE_HOOKS
 machine hook tree (default /etc/vigilance/hooks)
+.TP
+.B VIGILANCE_SESSION_HOOKS
+session defaults tree (default /etc/xdg/vigilance/hooks)
+.TP
+.B VIGILANCE_SESSION_HOOKS_UID
+the uid the session defaults must be owned by (default 0); a test seam
+.TP
+.B VIGILANCE_LOGIN_DEFS
+where SYS_UID_MAX is read (default /etc/login.defs); a test seam
 .TP
 .B VIGILANCE_LOG
 the edge log the audit tier parses

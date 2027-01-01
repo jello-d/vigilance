@@ -329,6 +329,14 @@ units:
 Dependencies point user -> machine and never the reverse: a USB DAC powered
 down by a machine hook must be back before a user hook tries to unmute it.
 
+**Session defaults** reach every user without wiring their own:
+`/etc/xdg/vigilance/hooks`, root-owned, is read *as the user scope* (the
+`/etc/xdg/autostart` pattern), so the locker keeps the user layer's place in
+the order. A user entry of the same name shadows a default, and a link to
+`/dev/null` masks it, so one name never runs twice; `report` names each as
+MASK, REDUNDANT or OVERRIDE. System users (the greeter, enclaves) never read
+it, and a tree another uid could write is refused whole.
+
 ## What ships
 
 `bin/` has the commands. `vigilant` is the edge runner; `swayidle-mgr` is a thin

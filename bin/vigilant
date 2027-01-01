@@ -183,6 +183,8 @@ _cfg=${XDG_CONFIG_HOME:-$HOME/.config}
 #
 #   machine  /etc/vigilance/hooks      root-owned, EVERY session
 #   user     ~/.config/vigilance/hooks user-owned, no sudo ever
+#            + /etc/xdg/vigilance/hooks SESSION DEFAULTS, root-owned, read
+#              AS the user layer (see SESSION_HOOK_ROOT below)
 #
 # This is what lets a greeter session work with no configuration of its own: it
 # simply has no user root, so it gets the machine hooks and nothing else. The
@@ -199,6 +201,56 @@ _cfg=${XDG_CONFIG_HOME:-$HOME/.config}
 #   ascent   machine 90->10, then user 90->10
 MACHINE_HOOK_ROOT=${VIGILANCE_MACHINE_HOOKS:-/etc/vigilance/hooks}
 HOOK_ROOT=${VIGILANCE_HOOK_ROOT:-$_cfg/vigilance/hooks}
+# SESSION DEFAULTS: hooks every user's session gets with no wiring of its
+# own (the locker, its check, mute on lock), the /etc/xdg/autostart pattern.
+# They ARE the user layer, merged with HOOK_ROOT by basename, so they keep
+# its place in the order; a user entry of the same name SHADOWS the default
+# (a link to /dev/null masks it) and one name never runs twice. ONE fixed
+# path, not a $XDG_CONFIG_DIRS search: sessions prepend their own dirs, and
+# a search list would let an unplaced one silently win (report names any).
+# Runs as the USER, like every hook; root only places the files.
+#
+# NEVER FOR A SYSTEM USER (uid <= SYS_UID_MAX, the rule ConditionUser=
+# !@system applies to the units): the greeter and the enclaves have no user
+# session, and a locker or a mute is a logged-in user's.
+SESSION_HOOK_ROOT=${VIGILANCE_SESSION_HOOKS:-/etc/xdg/vigilance/hooks}
+SESSION_HOOK_OFF=
+# Builtins only: every invocation pays this, and perf.t counts the forks.
+_sys_uid_max() {   # -> _sum_m: SYS_UID_MAX from login.defs, else 999
+  _sum_m=
+  if [ -r "${VIGILANCE_LOGIN_DEFS:-/etc/login.defs}" ]; then
+    while read -r _sum_k _sum_v _sum_x; do
+      if [ "$_sum_k" = SYS_UID_MAX ]; then
+        case $_sum_v in ''|*[!0-9]*) ;; *) _sum_m=$_sum_v ;; esac
+      fi
+    done < "${VIGILANCE_LOGIN_DEFS:-/etc/login.defs}"
+  fi
+  _sum_m=${_sum_m:-999}
+}
+_uid=$(id -u)   # also the runtime dir's, below
+_sys_uid_max
+if [ "$_uid" -le "$_sum_m" ]; then
+  SESSION_HOOK_OFF="uid $_uid is a system user (SYS_UID_MAX $_sum_m)"
+  SESSION_HOOK_ROOT=
+fi
+# ROOT-OWNED OR NOT READ AT ALL. Every user's session runs these, so an entry
+# (or a link target) another uid can write is one user running code as all
+# of them. Refused whole, never filtered: a half-read layer is a lock edge
+# with parts missing. report and enforce FAIL it. VIGILANCE_SESSION_HOOKS_UID
+# is the tests' seam (their tree is theirs); it widens nothing cross-user.
+SESSION_HOOK_UNSAFE=
+if [ -n "$SESSION_HOOK_ROOT" ] && [ -e "$SESSION_HOOK_ROOT" ]; then
+  SESSION_HOOK_UNSAFE=$(find -L "$SESSION_HOOK_ROOT" \
+    \( ! -user "${VIGILANCE_SESSION_HOOKS_UID:-0}" -o -perm /022 \) -print \
+    2>/dev/null | awk 'NF { n++ } END { if (n) print n }') || \
+    SESSION_HOOK_UNSAFE=
+  if [ -n "$SESSION_HOOK_UNSAFE" ]; then
+    SESSION_HOOK_OFF="$SESSION_HOOK_ROOT is UNSAFE: $SESSION_HOOK_UNSAFE"
+    SESSION_HOOK_OFF="$SESSION_HOOK_OFF entries not root-owned or writable"
+    SESSION_HOOK_OFF="$SESSION_HOOK_OFF by group or others"
+    SESSION_HOOK_ROOT=
+  fi
+fi
 # Runtime state. XDG_RUNTIME_DIR survives suspend and hibernate but NOT a
 # reboot, which is exactly right: a boot means we are at the top of the ladder.
 #
@@ -224,7 +276,6 @@ HOOK_ROOT=${VIGILANCE_HOOK_ROOT:-$_cfg/vigilance/hooks}
 # without depending on whether the developer's box happens to have one.
 _rtbase=${VIGILANCE_RUNTIME_BASE:-/run/user}
 _rt=${XDG_RUNTIME_DIR:-}
-_uid=$(id -u)
 if [ -z "$_rt" ] && [ -d "$_rtbase/$_uid" ]; then _rt=$_rtbase/$_uid; fi
 if [ -n "${VIGILANCE_RUN_DIR:-}" ]; then
   RUN_DIR=$VIGILANCE_RUN_DIR
@@ -1363,11 +1414,52 @@ _hooks_in() {
   fi
 }
 
+# _hook_masked <path>: a link to /dev/null, the systemd way to switch a
+# default off. Not a blocked hook: it says so on purpose.
+_hook_masked() {
+  [ -L "$1" ] && [ "$(readlink -- "$1" 2>/dev/null)" = /dev/null ]
+}
+
+# _hook_shadowed <session-path>: a user entry of the same name exists, in
+# any form (even unrunnable), so the session default does not run.
+_hook_shadowed() {
+  _hsd=${1%/*}; _hsd=$HOOK_ROOT/${_hsd##*/}/${1##*/}
+  [ -e "$_hsd" ] || [ -L "$_hsd" ]
+}
+
+# _hooks_user <edge> <suffix> <asc|desc>: the USER LAYER, i.e. HOOK_ROOT
+# merged by basename with the unshadowed session defaults, one order.
+_hooks_user() {
+  _hu=$(_hooks_in "$HOOK_ROOT" "$1" "$2" "$3")
+  _hus=
+  if [ -n "$SESSION_HOOK_ROOT" ]; then
+    _hul=$(_hooks_in "$SESSION_HOOK_ROOT" "$1" "$2" "$3")
+    _hu_ifs=$IFS; IFS='
+'
+    for _huh in $_hul; do
+      IFS=$_hu_ifs
+      if ! _hook_shadowed "$_huh"; then _hus="$_hus$_huh
+"; fi
+      IFS='
+'
+    done
+    IFS=$_hu_ifs
+  fi
+  if [ -z "$_hus" ]; then
+    [ -z "$_hu" ] || printf '%s\n' "$_hu"
+    return 0
+  fi
+  _hur=
+  if [ "$3" = desc ]; then _hur=-r; fi
+  { [ -z "$_hu" ] || printf '%s\n' "$_hu"; printf '%s' "$_hus"; } \
+    | awk -F/ '{print $NF"\t"$0}' | sort $_hur | cut -f2-
+}
+
 _hooks_for() {   # edge [suffix]
   if _is_ascent "$1"; then
     # Coming UP: the lower layer first, each scope unwinding its own order.
     _hooks_in "$MACHINE_HOOK_ROOT" "$1" "${2:-}" desc
-    _hooks_in "$HOOK_ROOT" "$1" "${2:-}" desc
+    _hooks_user "$1" "${2:-}" desc
   elif _is_cross_kind "$1"; then
     # NONE OF THESE IS A LADDER EDGE, so say so explicitly rather than letting
     # them fall through to the descent branch and be ordered as if they were
@@ -1384,10 +1476,10 @@ _hooks_for() {   # edge [suffix]
     # Machine first so the always-available journal sink records BEFORE any user
     # sink that might be slow or absent: the record must not be the part lost.
     _hooks_in "$MACHINE_HOOK_ROOT" "$1" "${2:-}" asc
-    _hooks_in "$HOOK_ROOT" "$1" "${2:-}" asc
+    _hooks_user "$1" "${2:-}" asc
   else
     # Going DOWN: tear down the high layer first, leave the machine for last.
-    _hooks_in "$HOOK_ROOT" "$1" "${2:-}" asc
+    _hooks_user "$1" "${2:-}" asc
     _hooks_in "$MACHINE_HOOK_ROOT" "$1" "${2:-}" asc
   fi
 }
@@ -1807,6 +1899,7 @@ _cross_one() {   # edge leaving to [note]
   # did nothing.
   if [ "$HOOKS_CHECKED" = 0 ] && [ "$HOOKS_NA" = 0 ]; then
     _cob=$(_hooks_blocked "$HOOK_ROOT" "$1" ""
+           _hooks_blocked "$SESSION_HOOK_ROOT" "$1" ""
            _hooks_blocked "$MACHINE_HOOK_ROOT" "$1" "")
     if [ -n "$_cob" ]; then
       _log "edge '$1' ran NOTHING: every hook wired to it is present but"\
@@ -2282,7 +2375,8 @@ _plan_reach() {   # path -> 0 greeter can execute it, 1 no, 2 cannot tell
 }
 
 _plan_names() {   # root edge suffix dir [mark] -> " n1 n2!", space-led
-  _pn=$(_hooks_in "$1" "$2" "$3" "$4")
+  if [ "$1" = "$HOOK_ROOT" ]; then _pn=$(_hooks_user "$2" "$3" "$4")
+  else _pn=$(_hooks_in "$1" "$2" "$3" "$4"); fi
   if [ -z "$_pn" ]; then return 0; fi
   _pn_ifs=$IFS; IFS='
 '
@@ -2409,7 +2503,8 @@ _plan_fingerprint() {
         for _fs in user machine; do
           if [ "$_fs" = user ]; then _fr=$HOOK_ROOT
           else _fr=$MACHINE_HOOK_ROOT; fi
-          _fl=$(_hooks_in "$_fr" "$_fe" "$_ft" asc)
+          if [ "$_fs" = user ]; then _fl=$(_hooks_user "$_fe" "$_ft" asc)
+          else _fl=$(_hooks_in "$_fr" "$_fe" "$_ft" asc); fi
           if [ -z "$_fl" ]; then continue; fi
           _fifs=$IFS; IFS='
 '
@@ -2433,6 +2528,9 @@ cmd_plan() {   # [edge]
   echo ""
   printf '  session  uid %s\n             %s\n             + %s\n' \
     "$(id -un 2>/dev/null || echo '?')" "$MACHINE_HOOK_ROOT" "$HOOK_ROOT"
+  if [ -n "$SESSION_HOOK_ROOT" ]; then
+    printf '               over %s (session defaults)\n' "$SESSION_HOOK_ROOT"
+  fi
   if id -u "$GREETER_USER" >/dev/null 2>&1; then
     printf '  greeter  uid %s, starts at rung %s\n             %s ONLY\n' \
       "$GREETER_USER" "${VIGILANCE_INITIAL_DEPTH:-lock}" "$MACHINE_HOOK_ROOT"
@@ -2494,6 +2592,11 @@ cmd_status() {
       "'$(printf '%s' "${_dr:-}" | cut -c1-24)'"
   fi
   echo "hooks: $HOOK_ROOT (user)"
+  if [ -n "$SESSION_HOOK_ROOT" ]; then
+    echo "       $SESSION_HOOK_ROOT (session defaults, user layer)"
+  else
+    echo "       session defaults not read: $SESSION_HOOK_OFF"
+  fi
   echo "       $MACHINE_HOOK_ROOT (machine)"
   echo "state: $RUN_DIR"
 }
@@ -2531,10 +2634,7 @@ _hooks_cross() {
     if [ -z "$_cl" ]; then echo "  (none)"; continue; fi
     printf '%s\n' "$_cl" | while IFS= read -r _ch; do
       if [ -z "$_ch" ]; then continue; fi
-      case "$_ch" in
-        "$MACHINE_HOOK_ROOT"/*) _cs=machine ;;
-        *) _cs=user ;;
-      esac
+      _cs=$(_hook_scope "$_ch")
       echo "  $(basename "$_ch") [$_cs] -> $_ch"
     done
   done
@@ -2557,6 +2657,7 @@ _hooks_cross() {
 # All three mean "declared, and it will not fire", which is precisely the class
 # this suite exists to surface. So they are NAMED rather than filtered away.
 _hooks_blocked() {   # <root> <edge> <suffix> -> entries present but unrunnable
+  if [ -z "$1" ]; then return 0; fi   # a root switched off
   _bd=$1/$2$3.d
   if [ ! -d "$_bd" ]; then return 0; fi
   for _bh in "$_bd"/*; do
@@ -2567,6 +2668,12 @@ _hooks_blocked() {   # <root> <edge> <suffix> -> entries present but unrunnable
     # `if`, not `[ -x ] && continue`: under set -e an AND-list whose test FAILS
     # returns non-zero and would abort the caller mid-listing.
     if [ -x "$_bh" ]; then continue; fi
+    # A MASK is meant (it switches a session default off), and a SHADOWED
+    # default never runs: neither is a hook that will not fire by accident.
+    if [ "$1" = "$HOOK_ROOT" ] && _hook_masked "$_bh"; then continue; fi
+    _bhp=$_bh   # a copy: hook-bounds.t reads a quoted _bh as a run
+    if [ -n "$SESSION_HOOK_ROOT" ] && [ "$1" = "$SESSION_HOOK_ROOT" ] \
+      && _hook_shadowed "$_bhp"; then continue; fi
     printf '%s\n' "$_bh"
   done
   return 0
@@ -2579,14 +2686,24 @@ _blocked_all() {
     for _ba_k in $KINDS; do
       case "$_ba_k" in .) _ba_s= ;; *) _ba_s=$_ba_k ;; esac
       _hooks_blocked "$HOOK_ROOT" "$_ba_e" "$_ba_s"
+      _hooks_blocked "$SESSION_HOOK_ROOT" "$_ba_e" "$_ba_s"
       _hooks_blocked "$MACHINE_HOOK_ROOT" "$_ba_e" "$_ba_s"
     done
   done
   for _ba_c in audit alert; do
     _hooks_blocked "$HOOK_ROOT" "$_ba_c" ""
+    _hooks_blocked "$SESSION_HOOK_ROOT" "$_ba_c" ""
     _hooks_blocked "$MACHINE_HOOK_ROOT" "$_ba_c" ""
   done
   return 0
+}
+
+_hook_scope() {   # <path> -> machine, session (a default) or user
+  case "$1" in "$MACHINE_HOOK_ROOT"/*) echo machine; return 0 ;; esac
+  if [ -n "$SESSION_HOOK_ROOT" ]; then
+    case "$1" in "$SESSION_HOOK_ROOT"/*) echo session; return 0 ;; esac
+  fi
+  echo user
 }
 
 cmd_hooks() {   # [edge]
@@ -2597,25 +2714,20 @@ cmd_hooks() {   # [edge]
       case "$_k" in .) _sfx= ; _lbl= ;; *) _sfx=$_k; _lbl="[${_k#.}] " ;; esac
       _l=$(_hooks_for "$_e" "$_sfx")
       _bl=$(_hooks_blocked "$HOOK_ROOT" "$_e" "$_sfx"
+            _hooks_blocked "$SESSION_HOOK_ROOT" "$_e" "$_sfx"
             _hooks_blocked "$MACHINE_HOOK_ROOT" "$_e" "$_sfx")
       if [ -z "$_l" ] && [ -z "$_bl" ]; then continue; fi
       _any=1
       printf '%s\n' "$_l" | while IFS= read -r _h; do
         if [ -z "$_h" ]; then continue; fi
-        case "$_h" in
-          "$MACHINE_HOOK_ROOT"/*) _scope=machine ;;
-          *) _scope=user ;;
-        esac
+        _hsp=$_h; _scope=$(_hook_scope "$_hsp")
         echo "  $_lbl$(basename "$_h") [$_scope] -> $_h"
       done
       # BLOCKED entries are listed too, and marked. Omitting them is what made
       # "wired but unrunnable" read identically to "not wired at all".
       printf '%s\n' "$_bl" | while IFS= read -r _h; do
         if [ -z "$_h" ]; then continue; fi
-        case "$_h" in
-          "$MACHINE_HOOK_ROOT"/*) _scope=machine ;;
-          *) _scope=user ;;
-        esac
+        _hsp=$_h; _scope=$(_hook_scope "$_hsp")
         echo "  $_lbl$(basename "$_h") [$_scope] BLOCKED -> $_h (present but"\
 " not executable from this session; it will NOT run)"
       done
@@ -4716,16 +4828,78 @@ _rep_actuators() {
 # Every executable block hook wired on an edge the runner will never consult.
 # Both scopes, because a machine-scope one is just as inert and less visible.
 _ascent_blocks() {
-  for _ar in "$HOOK_ROOT" "$MACHINE_HOOK_ROOT"; do
+  for _ar in "$HOOK_ROOT" "$SESSION_HOOK_ROOT" "$MACHINE_HOOK_ROOT"; do
     if [ -z "$_ar" ] || [ ! -d "$_ar" ]; then continue; fi
     for _ae in unlock wake resume; do
       if [ ! -d "$_ar/$_ae.block.d" ]; then continue; fi
       for _ah in "$_ar/$_ae.block.d"/*; do
+        if [ "$_ar" = "$SESSION_HOOK_ROOT" ] && _hook_shadowed "$_ah"; then
+          continue
+        fi
         if [ -x "$_ah" ]; then printf '%s\n' "$_ah"; fi
       done
     done
   done
   return 0
+}
+
+# SESSION DEFAULTS, and every user entry SHADOWING one, by kind: a MASK
+# (meant), REDUNDANT (the same code; a copy that will go stale when the
+# default updates, so WARN) or OVERRIDE (different code runs instead).
+_rep_session_layer() {
+  echo "-- session defaults --"
+  if [ -n "$SESSION_HOOK_UNSAFE" ]; then
+    _r_bad "session defaults NOT read: $SESSION_HOOK_OFF"
+  elif [ -z "$SESSION_HOOK_ROOT" ]; then
+    _r_info "not read: $SESSION_HOOK_OFF"
+  elif [ ! -d "$SESSION_HOOK_ROOT" ]; then
+    _r_info "none placed at $SESSION_HOOK_ROOT"
+  else
+    _rsl_n=0
+    for _rsl in "$SESSION_HOOK_ROOT"/*.d/*; do
+      if [ ! -e "$_rsl" ] && [ ! -L "$_rsl" ]; then continue; fi
+      _rsl_n=$((_rsl_n + 1))
+      _rsl_t=${_rsl%/*}; _rsl_t=${_rsl_t##*/}/${_rsl##*/}
+      _rsl_u=$HOOK_ROOT/$_rsl_t
+      if [ ! -e "$_rsl_u" ] && [ ! -L "$_rsl_u" ]; then continue; fi
+      if _hook_masked "$_rsl_u"; then
+        _r_info "MASK: $_rsl_t is switched off by $_rsl_u"
+      elif [ "$(readlink -f -- "$_rsl_u" 2>/dev/null)" = \
+             "$(readlink -f -- "$_rsl" 2>/dev/null)" ] \
+           || cmp -s -- "$_rsl_u" "$_rsl" 2>/dev/null; then
+        _r_warn "REDUNDANT: $_rsl_u is the session default $_rsl_t again;"\
+" remove it, or it goes stale when the default is updated"
+      else
+        _r_info "OVERRIDE: $_rsl_u runs INSTEAD of the session default"\
+" $_rsl_t"
+      fi
+    done
+    _r_ok "$_rsl_n session default(s) read from $SESSION_HOOK_ROOT"
+  fi
+  # ONE PATH IS READ; another XDG_CONFIG_DIRS entry holding hooks is not.
+  _rsl_ifs=$IFS; IFS=:
+  for _rsl_d in ${XDG_CONFIG_DIRS:-}; do
+    IFS=$_rsl_ifs
+    case $_rsl_d in ''|/etc/xdg|/etc/xdg/) continue ;; esac
+    if [ -d "$_rsl_d/vigilance/hooks" ]; then
+      _r_warn "$_rsl_d/vigilance/hooks is NOT read (only"\
+" ${VIGILANCE_SESSION_HOOKS:-/etc/xdg/vigilance/hooks} is)"
+    fi
+  done
+  IFS=$_rsl_ifs
+  # ONE LOCK PROVIDER: two (a session default beside a user one of another
+  # name) would start two lockers. Known only by the providers/ convention
+  # (_lock_provider_pos), so an unconventional one is not counted.
+  _rsl_p=$(_hooks_for lock | while IFS= read -r _rsl_h; do
+    case "$(readlink -f -- "$_rsl_h" 2>/dev/null)" in
+      */providers/*) printf ' %s' "${_rsl_h##*/}" ;;
+    esac
+  done)
+  _rsl_c=$(printf '%s\n' "$_rsl_p" | awk '{ print NF }')
+  if [ "$_rsl_c" -gt 1 ]; then
+    _r_bad "$_rsl_c lock providers wired on lock.d ($_rsl_p ): each starts a"\
+" locker; keep one (mask or remove the rest)"
+  fi
 }
 
 _rep_wiring() {
@@ -4807,6 +4981,7 @@ cmd_report() {
   _rep_machinery
   _rep_actuators
   _rep_budget
+  _rep_session_layer
   _rep_wiring
   # REPORT SETTLES TOO, because it runs hooks. `_rep_verify` re-asserts the
   # current rung, and a verify hook that queries an input device over USB is
@@ -5738,6 +5913,16 @@ _flatten() {   # multi-line transcript -> one line, vigilant's own echo removed
 # hashes as a fresh onset and the storm this package already paid for returns.
 # A count plus the first three paths is stable for a stable fault and genuinely
 # different for a different one.
+# An UNSAFE session root is refused whole (see SESSION_HOOK_UNSAFE), so this
+# session runs without its defaults, perhaps without a locker: said on the
+# timer, not only in report. Stable text: a count, no paths.
+_enforce_session_layer() {
+  [ -n "$SESSION_HOOK_UNSAFE" ] || return 0
+  _alert session-defaults-unsafe "$SESSION_HOOK_OFF, so this session runs"\
+" WITHOUT its session default hooks (the locker among them)"
+  return 1
+}
+
 _enforce_wiring() {
   _ewb=$(_blocked_all)
   [ -n "$_ewb" ] || return 0
@@ -6813,6 +6998,7 @@ cmd_enforce() {
   # exclude and no cry-wolf risk: the greeter-unreachable case is a different
   # one (reachable by US, not by _greetd) and is `plan`'s trailing `!`.
   _enforce_wiring || _erc=1
+  _enforce_session_layer || _erc=1
   # Asked unconditionally for the same reason: whether a deadline exists is a
   # separate question from whether the machine is still in the state it claims,
   # and every early return below would otherwise skip it.

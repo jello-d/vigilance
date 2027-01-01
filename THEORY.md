@@ -173,11 +173,21 @@ wishes are visible.
         restarts it
         session-scope.t (enclave, greeter, two sessions, cannot tell; the
         active rule, its seatless and unknown cases, the session hooks it
-        spares and the tiers it leaves alone; locker-up n/a without a
-        session of ours; the gate's case;
+        spares and the tiers it leaves alone; locker-up n/a only at a
+        demonstrated greeter; the gate's case;
         the listener's own-session Lock, sleep, resume, re-assert and end,
         its hold never handed to a locker; enforce's two-pass guard;
         report's other users), logind-hint.t
+    42  session defaults (/etc/xdg/vigilance/hooks) are the USER layer:
+        merged with it by name so a default keeps the user place in the
+        order and one name never runs twice (a user entry shadows, a
+        /dev/null link masks); never read by a system user; refused whole
+        when any entry or target is not root-owned or is group/other
+        writable; every shadow, a second lock provider and an unread
+        XDG_CONFIG_DIRS hooks dir are named by report
+        session-defaults.t (order both ways, override, redundant, mask,
+        system user, foreign owner and group-writable with the enforce
+        alert, two providers, one path)
 
 ### Why the idle reading has two ceilings and not one
 
