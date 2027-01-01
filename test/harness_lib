@@ -98,6 +98,14 @@ require() {   # <capability>...
 # and not a style choice: test/run takes the last line beginning ok/skip/FAIL,
 # so evidence printed after the verdict could only ever outrank it. The token
 # is one word so `(needs X)` reads as one missing capability.
+# dep_pkg <probe arg>: the package share/deps names for it, read through
+# `setup.sh deps` (the contract: a skip names the package from the list,
+# never a second copy of the names). Empty when it is not listed.
+dep_pkg() {
+  sh "$HERE/setup.sh" deps 2>/dev/null \
+    | awk -v a="$1" '$3 == a { print $4; exit }'
+}
+
 skip_now() {   # <one-word-token> <reason>
   [ -z "${2:-}" ] || printf '  %s\n' "$2"
   printf 'skip %s (needs %s)\n' "$TEST_NAME" "$1"

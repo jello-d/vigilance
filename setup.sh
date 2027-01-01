@@ -127,25 +127,15 @@ _usr=$_cfg/systemd/user
 # sandbox both with one variable.
 MACHINE_HOOK_ROOT=${VIGILANCE_MACHINE_HOOKS:-/etc/vigilance/hooks}
 _unit=$_root/systemd/vigilance-logind.service
-# External runtime deps. brightnessctl was MISSING from this list while three
-# shipped hooks (kbd-backlight, panel-backlight, mute-leds) called it by name,
-# so the one dependency whose absence is SILENT (hook_dark/hook_lit swallow
-# its failure by design) was the one `check` did not look for.
-DEPS="swaylock swayidle wlopm ddcutil brightnessctl"
-
-# NAME THE CONSUMER, not just the package. "dep ddcutil absent" says nothing
-# about what stops working; the marker contract is meant to be actionable, and
-# one shared message ("powers spanning/DDC") was wrong for most of them.
-_dep_why() {   # dep -> what stops working without it
-  case "$1" in
-    swaylock)      echo "the DEFAULT locker (VIGILANCE_LOCKER names another)" ;;
-    swayidle)      echo "the idle timer (nothing will lock on idle)" ;;
-    wlopm)         echo "the dpms hook (wlroots output power)" ;;
-    ddcutil)       echo "the ddc-monitor hook (external-monitor standby)" ;;
-    brightnessctl) echo "the backlight + keyboard/mute LED hooks" ;;
-    *)             echo "a plugin" ;;
-  esac
-}
+# SYSTEM DEPS: share/deps is the only list (`setup.sh deps` prints it,
+# drydock installs a runtime or test dep whose probe fails, check probes it).
+# lib/deps_lib is the shared-notes canonical, vendored: one grammar, never a
+# second parser. brightnessctl was once MISSING from the old inline list
+# while three hooks called it, and its absence is SILENT (hook_dark swallows
+# the failure), which is why a missing runtime dep is a FAIL, not a warning.
+# VIGILANCE_DEPS_LIST is a test seam (test/deps.t feeds a list that fails).
+. "$_root/lib/deps_lib"
+DEPS_LIST=${VIGILANCE_DEPS_LIST:-$_root/share/deps}
 RC=0
 
 # marker contract: plain [OK]/[FAIL]/[WARN] an integrator styles in its palette;
@@ -1040,9 +1030,7 @@ do_check() {
     elif [ -e "$_bin/$_n" ] || [ -e "/usr/local/bin/$_n" ]; then
       warn "$_n installed but not on THIS shell's PATH"
     else bad "$_n not installed ($_bin/$_n)"; fi; done
-  for _d in $DEPS; do
-    command -v "$_d" >/dev/null 2>&1 && ok "dep $_d present" \
-      || warn "dep $_d absent: $(_dep_why "$_d") degrades"; done
+  deps_report "$DEPS_LIST" "  " || RC=1
   # WHERE THE INSTALLED PLUGINS LIVE, which the two modes answer differently and
   # which this check asked for in ONE place before the conversion. It looked
   # under the struck `$_lib/$PKG`, so after the payload move it would have
@@ -1169,7 +1157,7 @@ do_check() {
   fi
 }
 
-_U="usage: setup.sh [install|service|all|uninstall|check|test|version|\
+_U="usage: setup.sh [install|service|all|uninstall|check|deps|test|version|\
 indicator [install|app|service|check|uninstall]]"
 case "${1:-install}" in
   install)   do_install ;;
@@ -1177,6 +1165,13 @@ case "${1:-install}" in
   all)       do_install; do_service ;;
   uninstall) do_uninstall ;;
   check)     do_check; exit "$RC" ;;
+  # THE SYSTEM DEPS, one per line (shared-notes _install-placement.md). No
+  # option is accepted: an integrator reads exit 2 as "not adopted", so a
+  # refused option is 1, never 2.
+  deps)      if [ "$#" -gt 1 ]; then
+               echo "setup.sh deps: takes no options" >&2; exit 1
+             fi
+             deps_lines < "$DEPS_LIST" ;;
   test)      exec sh "$_root/test/run" ;;
   # THE OPTIONAL TRAY ICON, its own installer, reached through here so an
   # integrator enables it exactly as it enables usher's.

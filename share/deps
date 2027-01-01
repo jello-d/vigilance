@@ -1,0 +1,56 @@
+# share/deps - vigilance's system deps, its ONLY list. `sh setup.sh deps`
+# prints it, `sh setup.sh check` probes it (lib/deps_lib), and test skips
+# name the package from it (harness `dep_pkg`). Grammar and rules:
+# shared-notes _install-placement.md, "setup.sh deps".
+#
+#   <scope> <kind> <arg> <pkg>      pkg `-`: no apt package provides it
+#
+# RUNTIME means a shipped hook or trigger an integrator wires by default
+# calls it; most fail SOFT (a hook declines, or hook_dark swallows the
+# error), which is exactly why the check must FAIL on them instead.
+
+# --- runtime: locking and idle -------------------------------------------
+# the default locker (VIGILANCE_LOCKER names another); a patched build in
+# /usr/local satisfies the probe and installs nothing
+runtime cmd swaylock swaylock
+# the idle timer: without it nothing locks on idle
+runtime cmd swayidle swayidle
+# the sleep listener (vigilance-logind) and lock-watch read logind through it
+runtime cmd gdbus libglib2.0-bin
+runtime cmd loginctl systemd
+runtime cmd busctl systemd
+runtime cmd systemd-inhibit systemd
+runtime cmd systemd-run systemd
+# every hook is bounded (timeout) and detaches what must outlive it (setsid)
+runtime cmd timeout coreutils
+runtime cmd setsid util-linux
+# wayfire-idle-holder is a python3 script
+runtime cmd python3 python3
+
+# --- runtime: darkening and its verification ------------------------------
+# dpms: the primary darkener (wlroots output power)
+runtime cmd wlopm wlopm
+# ddc-monitor: external-monitor standby and dimming
+runtime cmd ddcutil ddcutil
+# panel-backlight, kbd-backlight and mute-leds
+runtime cmd brightnessctl brightnessctl
+# screen-dark (the dark verifier) and lock-blank capture and measure
+runtime cmd grim grim
+runtime cmd magick imagemagick
+# the power-key trigger is an acpid rule (libexec/triggers/power-key)
+runtime cmd acpid acpid
+
+# --- test ------------------------------------------------------------------
+# the stub tier runs in a bwrap jail and refuses without it
+test cmd bwrap bubblewrap
+# plan.t's greeter-reachability cases
+test cmd setfacl acl
+
+# --- optional --------------------------------------------------------------
+# X11 sessions: x11-dpms and x11-idle
+optional cmd xset x11-xserver-utils
+optional cmd xprintidle xprintidle
+# sway-dpms and cursor-autohide act only where swaymsg reaches sway
+optional cmd swaymsg sway
+# rescue prints the output list with it where present
+optional cmd wlr-randr wlr-randr

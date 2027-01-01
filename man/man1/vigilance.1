@@ -1017,6 +1017,9 @@ the uid the session defaults must be owned by (default 0); a test seam
 .B VIGILANCE_LOGIN_DEFS
 where SYS_UID_MAX is read (default /etc/login.defs); a test seam
 .TP
+.B VIGILANCE_DEPS_LIST
+the deps list setup.sh reads (default share/deps); a test seam
+.TP
 .B VIGILANCE_LOG
 the edge log the audit tier parses
 .TP
@@ -1896,10 +1899,13 @@ than merely about the hooks, and the
 .I audit
 tier reconciles it afterwards either way.
 .SH RUNTIME DEPENDENCIES
-.BR swaylock ", " swayidle ", " wlopm ", " ddcutil ", " brightnessctl ,
-each used only by a plugin and each degrading gracefully when absent. Run
+Listed once, in
+.IR share/deps :
+.B "setup.sh deps"
+prints it (scope, probe kind, probe, package) and
 .B "setup.sh check"
-to see which are present and what each one's absence costs.
+probes it, FAILING a missing runtime dep by package name, because most
+fail soft inside a hook and would otherwise be absent in silence.
 .SH SEE ALSO
 .BR swaylock (1),
 .BR swayidle (1),

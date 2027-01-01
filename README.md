@@ -767,10 +767,15 @@ is only a comment.
 
 ## Dependencies
 
-`swaylock`, `swayidle`, `wlopm`, `ddcutil`, `brightnessctl`. All degrade
-gracefully: a hook that finds no device exits 0 rather than failing an edge.
-Multi-output spanned locks additionally use the integrator's display-shape and
-wallpaper tooling when present.
+`share/deps` is the only list: `sh setup.sh deps` prints it, one dep per
+line (`<scope> <kind> <arg> <pkg>`), and `sh setup.sh check` probes it. A
+missing RUNTIME dep FAILs the check naming its package, because most fail
+soft in the hooks (one declines, `hook_dark` swallows the error), so their
+absence is otherwise silent; a missing test dep warns; optional ones (the X11
+and sway extras) are listed, never required. An integrator installs from it
+(drydock installs a runtime or test dep whose probe fails). Multi-output
+spanned locks additionally use the integrator's display-shape and wallpaper
+tooling when present.
 
 POSIX shell throughout; no daemon of its own.
 

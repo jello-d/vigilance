@@ -36,7 +36,8 @@ print(o["idle_seconds"], o["app_holder"], o["keep_awake"],
     > "$T/q" 2>&1 || true
 }
 _got() { cat "$T/q" 2>/dev/null; }
-command -v python3 >/dev/null 2>&1 || skip_now python3 "the test parses JSON"
+command -v python3 >/dev/null 2>&1 || skip_now python3 \
+  "the test parses JSON; install $(dep_pkg python3)"
 
 # --- 1. THE FACTS ------------------------------------------------------------
 # The user's path, even where the suite runs as root (the guest does): the

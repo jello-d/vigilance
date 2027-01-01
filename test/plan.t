@@ -197,7 +197,7 @@ else
   # without it those assertions simply do not run while the
   # verdict below still claims them. environment.t already
   # carries this pattern: say what was NOT checked.
-  _vskip="$_vskip setfacl"
+  _vskip="$_vskip setfacl (install $(dep_pkg setfacl))"
 fi
 
 # --- 6. NO GREETER ACCOUNT: say so, do not guess ----------------------------

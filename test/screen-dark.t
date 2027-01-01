@@ -540,7 +540,7 @@ else
   # without it those assertions simply do not run while the
   # verdict below still claims them. environment.t already
   # carries this pattern: say what was NOT checked.
-  _vskip="$_vskip magick"
+  _vskip="$_vskip magick (install $(dep_pkg magick))"
 fi
 
 pass "mean and peak, the measured noise floor, the real pipeline, a\
