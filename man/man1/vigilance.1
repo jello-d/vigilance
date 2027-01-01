@@ -1823,10 +1823,18 @@ group write on exactly the nodes the peripheral hooks drive. Needs root.
 .I ~/.local/state/vigilance.log
 vigilant's own record of every crossing, block and alert.
 .SH PRIVILEGE
-Vigilance never escalates. There is no
+Vigilance never escalates. The tools, hooks, triggers and units carry no
 .BR sudo ,
 .BR pkexec ,
-setuid, setcap or polkit policy anywhere in the package. It runs with the
+setuid, setcap or polkit policy (checked by
+.IR test/no\-escalation.t ).
+The one exception is the installer:
+.B "setup.sh deps install"
+runs
+.B "sudo apt\-get install"
+for missing system packages, and
+.B "setup.sh install"
+offers it on a terminal. Otherwise it runs with the
 privilege it is given; where it needs more it DECLARES the gap, CHECKS whether a
 host closed it, and REPORTS what the gap costs, leaving the action to a root
 host. Five facts need root, and

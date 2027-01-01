@@ -16,6 +16,10 @@
 #   ./setup.sh check       tools, deps, plugins, units, man pages and device
 #                          access; emits [OK]/[FAIL]/[WARN] markers
 #   ./setup.sh test        run the in-repo test suite (test/run)
+#   ./setup.sh deps        the system deps (share/deps), one per line
+#   ./setup.sh deps install [runtime|test|optional...]
+#                          install the missing ones (default runtime) with
+#                          sudo apt-get; `install` offers it on a terminal
 #   ./setup.sh version     the packaged version
 #
 # INSTALL MODE. By default `install` SYMLINKS into the clone, so an edit to the
@@ -29,7 +33,8 @@
 # It is idempotent and cheap; staleness is the failure mode to avoid, not
 # wasted bytes.
 #
-# POSIX sh, non-privileged. `install` is bin + man ONLY (the contract a
+# POSIX sh, non-privileged: only `deps install` asks for root (sudo apt-get,
+# the fleet's one sanctioned place). `install` is bin + man ONLY (the contract a
 # provisioner delegates to); the --user listener is a separate `service` verb,
 # so a host that wires systemd itself gets no duplicate unit.
 # The SYSTEM units (systemd/lock-on-sleep.service, vigilance-resume.service)
@@ -253,6 +258,10 @@ _payload_stage() {
 }
 
 do_install() {
+  # Deps first, before anything is placed: on a terminal the missing ones
+  # are installed (sudo asks); off one the command is named and this fails;
+  # under an integrator (DEPS_INTEGRATOR) they are only named.
+  deps_ensure "$DEPS_LIST" "$0" || return 1
   # A PAYLOAD IN USER MODE ONLY. Copy mode is the SHARED/system install, which
   # copies into a root-owned prefix and already satisfies place-not-link; giving
   # it a payload as well would mean two copies and a second thing to keep in
@@ -1036,7 +1045,7 @@ do_check() {
     elif [ -e "$_bin/$_n" ] || [ -e "/usr/local/bin/$_n" ]; then
       warn "$_n installed but not on THIS shell's PATH"
     else bad "$_n not installed ($_bin/$_n)"; fi; done
-  deps_report "$DEPS_LIST" "  " || RC=1
+  deps_report "$DEPS_LIST" "  " "$0" || RC=1
   # WHERE THE INSTALLED PLUGINS LIVE, which the two modes answer differently and
   # which this check asked for in ONE place before the conversion. It looked
   # under the struck `$_lib/$PKG`, so after the payload move it would have
@@ -1164,20 +1173,32 @@ do_check() {
 }
 
 _U="usage: setup.sh [install|service|all|uninstall|check|deps|test|version|\
-indicator [install|app|service|check|uninstall]]"
+indicator [install|app|service|check|uninstall]]
+       setup.sh deps install [runtime|test|optional...]"
+# _deps_verb deps [install [scope...]]: the list, or installing from it
+# (deps_install: what is missing, that root is needed, then sudo apt-get).
+# Any other argument is refused with 1: 2 would read as "not adopted".
+_deps_verb() {
+  [ "$#" -gt 1 ] || { deps_lines < "$DEPS_LIST"; return; }
+  [ "$2" = install ] || {
+    echo "setup.sh: deps takes only 'install' ('$2'): one list" >&2; exit 1; }
+  shift 2
+  for _ds; do
+    case $_ds in runtime|test|optional) ;;
+      *) echo "setup.sh: deps install: no scope '$_ds'" >&2; exit 1 ;; esac
+  done
+  deps_install "$DEPS_LIST" "$@"
+}
 case "${1:-install}" in
   install)   do_install ;;
   service)   do_service ;;
   all)       do_install; do_service ;;
   uninstall) do_uninstall ;;
   check)     do_check; exit "$RC" ;;
-  # THE SYSTEM DEPS, one per line (shared-notes _install-placement.md). No
-  # option is accepted: an integrator reads exit 2 as "not adopted", so a
-  # refused option is 1, never 2.
-  deps)      if [ "$#" -gt 1 ]; then
-               echo "setup.sh deps: takes no options" >&2; exit 1
-             fi
-             deps_lines < "$DEPS_LIST" ;;
+  # THE SYSTEM DEPS, one per line, or `deps install` (shared-notes
+  # _install-placement.md). A refused argument is 1, never 2: an integrator
+  # reads 2 as "not adopted".
+  deps)      _deps_verb "$@" ;;
   test)      exec sh "$_root/test/run" ;;
   # THE OPTIONAL TRAY ICON, its own installer, reached through here so an
   # integrator enables it exactly as it enables usher's.

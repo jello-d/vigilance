@@ -2106,3 +2106,44 @@ f bin/swayidle-mgr
 t idle-suspend
 -   /*) SELF=$(readlink -f -- "$SELF" 2>/dev/null) || SELF=$(command -v "$0") ;;
 +   /*) ;;
+
+= install-skips-the-deps-hook
+f setup.sh
+t deps
+-   deps_ensure "$DEPS_LIST" "$0" || return 1
+
+= deps-verb-is-the-bare-list
+f setup.sh
+t deps
+-   deps)      _deps_verb "$@" ;;
++   deps)      deps_lines < "$DEPS_LIST" ;;
+
+= deps-install-takes-any-scope
+f setup.sh
+t deps
+-       *) echo "setup.sh: deps install: no scope '$_ds'" >&2; exit 1 ;; esac
++       *) ;; esac
+
+= deps-takes-any-word-as-install
+f setup.sh
+t deps
+-   [ "$2" = install ] || {
++   true || {
+
+= a-tool-runs-sudo
+f bin/swayidle-mgr
+t no-escalation
+- cmd_argv() { ARGV_ONLY=1 _run; }
++ cmd_argv() { sudo true; ARGV_ONLY=1 _run; }
+
+= setup-sets-a-setuid-bit
+f setup.sh
+t no-escalation
+-           chmod -R go-w "$_cnew" || _hard=1
++           chmod 4755 "$_cnew" || _hard=1
+
+= the-exception-drops-its-sudo
+f lib/deps_lib
+t no-escalation
+-     sudo apt-get install $_di_pk || return 1
++     apt-get install $_di_pk || return 1

@@ -65,5 +65,66 @@ _rc=0; VIGILANCE_DEPS_LIST=$T/bad sh "$HERE/setup.sh" deps >/dev/null 2>&1 \
 # --- 3. a test skip names the package FROM the list -----------------------
 [ "$(dep_pkg setfacl)" = acl ] || fail "dep_pkg did not read share/deps"
 
+# --- 4. deps install, and install's deps hook (deps_install, deps_ensure) --
+# One runtime dep, a file the stub apt-get creates; sudo and apt only log.
+# THE STUB sudo RESETS THE ENVIRONMENT, as the real one does, so the paths
+# are baked into the stubs and nothing passes through by accident.
+mkdir -p "$T/dstub"
+cat > "$T/dstub/apt-get" <<STUB
+#!/bin/sh
+echo "apt-get \$*" >> "$T/dlog"
+shift
+for p; do : > "$T/dhave-\${p#pkg-}"; done
+STUB
+cat > "$T/dstub/sudo" <<STUB
+#!/bin/sh
+echo "sudo \$*" >> "$T/dlog"
+exec env -i PATH="\$PATH" HOME="\$HOME" "\$@"
+STUB
+chmod +x "$T/dstub/apt-get" "$T/dstub/sudo"
+printf 'runtime file %s pkg-a\n' "$T/dhave-a" > "$T/dlist"
+_di() {   # the setup.sh, the stubs first on PATH, every prefix in T
+  mkdir -p "$T/acpi" "$T/cfg"
+  env PATH="$T/dstub:$PATH" VIGILANCE_DEPS_LIST="$T/dlist" \
+    PREFIX="$T/dpfx" XDG_BIN_HOME="$T/dpfx/bin" \
+    XDG_DATA_HOME="$T/dpfx/share" XDG_CONFIG_HOME="$T/cfg" NO_COLOR=1 \
+    VIGILANCE_ACPI_EVENTS="$T/acpi" sh "$HERE/setup.sh" "$@"
+}
+_rc=0; _di deps install bogus >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "deps install took a bad scope (exit $_rc)"
+_rc=0; _di deps frob >/dev/null 2>&1 || _rc=$?
+[ "$_rc" = 1 ] || fail "deps took a word other than install (exit $_rc)"
+rm -f "$T/dlog" "$T/dhave-a"
+_di deps install > "$T/di.out" 2>&1 \
+  || fail "deps install failed: $(cat "$T/di.out")"
+[ -e "$T/dhave-a" ] || fail "deps install did not install the missing dep"
+grep -qx 'sudo apt-get install pkg-a' "$T/dlog" \
+  || fail "deps install was not one sudo apt-get: $(cat "$T/dlog")"
+grep -q 'needs root' "$T/di.out" \
+  || fail "deps install did not say root is needed: $(cat "$T/di.out")"
+rm -f "$T/dlog" "$T/dhave-a"
+_o=$(_di install 2>&1 </dev/null) \
+  && fail "an install off a terminal with a dep missing passed: $_o"
+case $_o in *'deps install (it needs root'*) ;;
+  *) fail "the failed install did not name the command: $_o" ;; esac
+[ ! -e "$T/dlog" ] || fail "an install off a terminal ran apt"
+[ ! -e "$T/dpfx/bin/vigilant" ] \
+  || fail "the failed install placed vigilant before its deps were met"
+_o=$(DEPS_INTEGRATOR=drydock _di install 2>&1 </dev/null) \
+  || fail "under an integrator, a missing dep failed the install: $_o"
+case $_o in *'WARNING: missing runtime dep'*) ;;
+  *) fail "under an integrator, the miss was not named: $_o" ;; esac
+_o=$(_check "$T/dlist")
+case $_o in *'[FAIL] missing runtime dep'*) ;;
+  *) fail "check did not FAIL the missing dep: $_o" ;; esac
+_o=$(VIGILANCE_DEPS_LIST="$T/dlist" env PREFIX="$T/dpfx" \
+  XDG_BIN_HOME="$T/dpfx/bin" XDG_DATA_HOME="$T/dpfx/share" \
+  XDG_CONFIG_HOME="$T/cfg" NO_COLOR=1 VIGILANCE_ACPI_EVENTS="$T/acpi" \
+  sh "$HERE/setup.sh" check 2>&1) || :
+case $_o in *'run: '*'setup.sh deps install (it needs root'*) ;;
+  *) fail "check's FAIL did not name the remedy: $_o" ;; esac
+
 pass "the verb ($_n deps, option 1, unknown verb 2), check's runtime FAIL,"\
-" test WARN, optional unprobed, malformed FAIL, dep_pkg"
+" test WARN, optional unprobed, malformed FAIL, dep_pkg; deps install (bad"\
+" scope 1, one sudo apt-get), install fails off a terminal naming the"\
+" command and placing nothing, warns under an integrator, check's remedy"
