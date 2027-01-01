@@ -53,6 +53,12 @@ _measure() {   # <hooks per edge> -> prints the total external count
   _m_d=$T/m$1
   rm -rf "$_m_d"
   mkdir -p "$_m_d/hooks/lock.d" "$_m_d/hooks/unlock.d" "$_m_d/run" "$_m_d/mach"
+  # THE SESSION DEFAULTS ROOT IS PINNED, present, safe and empty: the shape
+  # every tackup box has. Unpinned, this counted whatever the developer's
+  # /etc/xdg/vigilance/hooks was (its safety `find` and `awk` appeared the
+  # day tackup placed it: 56 -> 60 with no change here).
+  mkdir -p "$_m_d/sess"
+  chmod 755 "$_m_d/sess"
   _m_i=1
   while [ "$_m_i" -le "$1" ]; do
     for _m_e in lock unlock; do
@@ -73,7 +79,8 @@ _measure() {   # <hooks per edge> -> prints the total external count
     env -i PATH="$SHIM" HOME="$HOME" \
       VIGILANCE_HOOK_ROOT="$_m_d/hooks" VIGILANCE_MACHINE_HOOKS="$_m_d/mach" \
       VIGILANCE_RUN_DIR="$_m_d/run" VIGILANCE_LOG="$_m_d/log" \
-      VIGILANCE_HOOK_PATH="$SHIM" \
+      VIGILANCE_HOOK_PATH="$SHIM" VIGILANCE_SESSION_HOOKS="$_m_d/sess" \
+      VIGILANCE_SESSION_HOOKS_UID="$(id -u)" \
       "$VIGILANT" go "$_m_v" >/dev/null 2>>"$T/stderr" \
       || { printf 'CROSSING FAILED (go %s)\n' "$_m_v" >&2; return 1; }
   done
@@ -157,8 +164,12 @@ do not nudge the number. n2=$_n2 n8=$_n8"
 # RE-DERIVED 2027-01-01, 42 -> 56: the session bound's per-hook cost (4 hook
 # runs at +3, above) and one `readlink -f` per invocation, which is how the
 # runner finds libexec/run-bounded through the /usr/local/bin link.
-[ "$_n2" -le 56 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
-$_n2 external commands, against 56 measured. The slope is unchanged, so this is
+# RE-DERIVED 2027-01-01, 56 -> 60: 56 was measured with NO session defaults
+# root, which no tackup box has any more. Present, the runner pays its
+# root-owned check (`find` and `awk`) once per invocation, 2 per pair.
+# Deliberate: a session layer another uid can write is refused, not read.
+[ "$_n2" -le 60 ] || fail "a lock+unlock pair with 2 hooks per edge now costs
+$_n2 external commands, against 60 measured. The slope is unchanged, so this is
 STARTUP work: something the runner does once per invocation got more expensive,
 and every crossing pays it. Re-derive deliberately rather than raising it."
 

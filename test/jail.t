@@ -44,8 +44,9 @@ at $HOME/.local/state/vigilance.log"
 [ ! -e "$HOME/bin" ] && [ ! -e "$HOME/.config" ] || fail "the host's home is
 visible inside the jail"
 
-# the installed package and its machine hooks are masked (test/jail.conf).
-for _m in /opt/vigilance /etc/vigilance; do
+# the installed package, its machine hooks and the session defaults are
+# masked (test/jail.conf).
+for _m in /opt/vigilance /etc/vigilance /etc/xdg/vigilance; do
   [ -z "$(ls -A "$_m" 2>/dev/null)" ] || fail "$_m is visible in the jail"
 done
 
