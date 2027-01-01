@@ -239,7 +239,11 @@ env VIGILANCE_STATE_DIR="$T/state" sh "$PLUG/x11-dpms" wake \
 # an OLED behind a green report.
 mkdir -p "$HOOKS/sleep.verify.d"
 ln -sf "$PLUG/x11-dpms" "$HOOKS/sleep.verify.d/90-x11-dpms"
-_out=$("$VIGILANT" verify sleep 2>&1) || true
+# ONLY this hook: an EMPTY machine scope, or the guest's own wiring joins in
+# (its screen-dark measures Xvfb once drydock installs grim from share/deps).
+mkdir -p "$T/no-machine"
+_out=$(VIGILANCE_MACHINE_HOOKS=$T/no-machine "$VIGILANT" verify sleep 2>&1) \
+  || true
 rm -f "$HOOKS/sleep.verify.d/90-x11-dpms"
 case "$_out" in
   *"NOTHING CHECKED"*|*"n/a"*) ;;
