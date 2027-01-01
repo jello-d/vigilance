@@ -197,6 +197,28 @@ for _d in $(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$DL"); do
 which test/vm/run never starts: coverage claimed, not given"
 done
 
+# --- 3b. session-gate: a user manager is not a session ----------------------
+# The idle unit's gate. An enclave (severance) or a lingering manager has a
+# graphical-session.target and a desktop name, so desktop-gate admits it; only
+# a Class=user session of this uid's own may start an idle timer.
+SGATE=$HERE/libexec/triggers/session-gate
+_sg() { VIGILANT=$VIG sh "$SGATE" 2>/dev/null && echo 0 || echo $?; }
+_reset; _sess 5 "$ME" user seat0 yes
+[ "$(_sg)" = 0 ] || fail "session-gate refused our own Class=user session"
+_reset; _sess 5 1234 user seat0 yes; _sess 2 "$ME" manager-early - no
+[ "$(_sg)" = 1 ] || fail "session-gate admitted an enclave-shaped uid (a
+manager session only), so its idle timer would lock a screen not its own"
+_reset
+[ "$(_sg)" = 1 ] || fail "session-gate admitted a uid with no session"
+_reset; _sess 1 "$ME" greeter seat0 yes
+[ "$(_sg)" = 1 ] || fail "session-gate admitted the greeter"
+_reset; : > "$T/ls/fail"
+[ "$(_sg)" = 255 ] || fail "session-gate on 'cannot tell' was not 255 (a
+failed unit); it must never read as skipped or admitted"
+_sgn=$(VIGILANT=$T/no-vigilant sh "$SGATE" 2>/dev/null && echo 0 || echo $?)
+[ "$_sgn" = 255 ] || fail "session-gate with no runner exited $_sgn, not 255"
+_reset
+
 # --- 4. the listener ---------------------------------------------------------
 SP=/org/freedesktop/login1/session/_35
 cat > "$T/bin/busctl" <<EOF

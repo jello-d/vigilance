@@ -115,6 +115,18 @@ kind, and does the same.
     logind-sleep-audit still catches a sleep with no lock record after
     resume.
 
+12. THE IDLE TIMER IS PER SESSION TOO. `vigilance-idle.service` is enabled
+    globally against `graphical-session.target` and runs the one shared
+    `swayidle-mgr` (`<prefix>/bin`, beside the plugins), like the listener.
+    Its third gate, `session-gate`, admits only a uid with a `Class=user`
+    session of its own: an enclave or a lingering account of ANY uid range
+    has a user manager, a `graphical-session.target` and a desktop name,
+    and an idle timer there would lock, blank or sleep its owner's screen.
+    It needs the session launch to start `graphical-session.target` for
+    every user: on tackup desktops today only one user's `wayfire.ini`
+    does, so tackup's greetd session command takes that job.
+    `vigilant capabilities` says `idle-unit 1`.
+
 ### The greeter: its own machine-scope launcher, unchanged
 
 tackup's `/etc/greetd/vigilance-greeter`, exec'd by every greeter sway config
@@ -149,6 +161,9 @@ n/a for `greeter` even without that.
   list, LockedHint from verify, the enforce checks, deleting the two units,
   the VM tests.
 - tackup: global placement and `--global enable`, the session defaults,
+  starting `graphical-session.target` from the greetd session command for
+  every user, publishing the shared `swayidle-mgr` and retiring the
+  per-user copies,
   the InhibitDelayMaxSec drop-in, the desktop-list file, removing the two
   system units from its wiring, the live verification.
 
@@ -161,7 +176,11 @@ The guest runs sway, wayfire and XFCE for real.
   (the inactive one's are n/a in its log).
 - An enclave-shaped user (system-range uid, its own user manager and
   `graphical-session.target`, `XDG_CURRENT_DESKTOP` set, no logind
-  session): no listener, no inhibitor, the owner's session untouched.
+  session): no listener, no inhibitor, no idle timer, the owner's session
+  untouched. The same with a NON-system uid: session-gate skips it.
+- A fresh user logged in through greetd, with no config of its own: the
+  listener, the idle timer and the session defaults, and a real suspend
+  locks it.
 - The compositor killed without its target stopping: the listener
   releases and exits.
 - A desktop not on the list: no listener, no inhibitor, and the coverage

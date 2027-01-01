@@ -102,7 +102,7 @@ check enforces which invariant: `THEORY.md`.
     vigilant session          which logind session is ours: this uid's
                               Class=user one (0 found, 1 none, 2 cannot tell)
     vigilant capabilities     what this build can do, `<name> <contract>`
-                              per line (`session-hooks 1`); exit 0
+                              per line (`session-hooks 1`, `idle-unit 1`)
 
 The verb set is closed and the **argument is the state**, so a new rung can
 never collide with a command name.
@@ -279,8 +279,11 @@ session's user, for that session only: `vigilant session` names it (this uid's
 `Class=user` session, so an enclave or a greeter has none), and the listener
 (`vigilance-logind.service`, admitted per desktop by `desktop-gate`) holds a
 logind sleep delay inhibitor, locks and verifies before sleep, and restores
-after. A seated session its seat is not showing leaves the hardware (machine
-scope) to the one it is. `enforce` FAILs and restarts a listener whose
+after. The idle timer (`vigilance-idle.service`, the shared `swayidle-mgr`)
+starts with the same target and also passes `session-gate`: a user manager
+with no session of its own (an enclave, a lingering account) gets none. A
+seated session its seat is not showing leaves the hardware (machine scope) to
+the one it is. `enforce` FAILs and restarts a listener whose
 inhibitor is missing; `report` names any user's session nothing guards. See
 `docs/session-scope.md`.
 
@@ -398,6 +401,8 @@ An integrator chooses which run on which edge, because that is policy:
                            or directly if the user manager will not answer
     triggers/logind-lock   cross `lock` on logind's Session.Lock
     triggers/power-key     a power-key press lights a dark display (acpid)
+    triggers/desktop-gate  ExecCondition: is this a desktop vigilance serves?
+    triggers/session-gate  ExecCondition: has this uid a session of its own?
 
 `power-key` is a sign of life that does not go through the compositor. When
 the keyboard does nothing and the question is whether the machine is alive, a
@@ -613,10 +618,11 @@ whole refactor:
     vigilance-audit.timer     --user, the forensic pass, daily + Persistent
     vigilance-idle.service    --user, keeps the idle timer alive
 
-`vigilance-idle.service` is **placed but never enabled** against a target: only
-the compositor knows when a display exists to connect to, so it starts the unit
-from its own autostart. Enabling it against a target would start swayidle into a
-void.
+`vigilance-idle.service` is **enabled against `graphical-session.target`**,
+which a session starts only once the compositor has imported `WAYLAND_DISPLAY`
+and `XDG_CURRENT_DESKTOP`. Three gates skip it where there is no desktop session
+of this uid's own: `ConditionUser=!@system`, `desktop-gate` and `session-gate`.
+It runs the one shared `swayidle-mgr` (`<prefix>/bin`, beside the plugins).
 
 Supervision is **report-only** with ONE bounded exception, and it will never
 force a descent into a **dark** rung, because such a descent has nothing armed

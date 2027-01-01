@@ -313,8 +313,13 @@ source hook_lib"
   && fail "copy mode symlinked libexec; a system prefix cannot follow it"
 [ -x "$CBIN/vigilant" ] || fail "the copied vigilant is not executable"
 
+# swayidle-mgr IS A SHARED TOOL: the global idle unit names <prefix>/bin
+# beside the plugin tree, so a copy install must place it there.
+[ -x "$CBIN/swayidle-mgr" ] || fail "copy mode did not place swayidle-mgr,
+which the global vigilance-idle.service runs from the shared tree"
+
 # AND ITS CHECK USES THE INSTALL'S OWN RULE. A copy install never places the
-# session tools (swayidle-mgr, idle-capture, lock-watch) at its prefix, and
+# session tools (idle-capture, lock-watch) at its prefix, and
 # check required them there, passing on the fleet only because user-side
 # copies sat on the checking shell's PATH. So PATH here holds the copy's bin
 # and the system dirs, and no session tool may be called missing. A subshell,
@@ -327,7 +332,7 @@ case "$_cck" in *"vigilant present"*) ;; *)
   printf '%s\n' "$_cck" >&2
   fail "the copy-mode check never reached the tool list" ;;
 esac
-for _st in swayidle-mgr idle-capture lock-watch; do
+for _st in idle-capture lock-watch; do
   case "$_cck" in *"$_st not installed"*)
     printf '%s\n' "$_cck" >&2
     fail "copy-mode check called the session tool $_st missing, though a

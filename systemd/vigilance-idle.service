@@ -18,23 +18,28 @@
 # Liveness is `report`'s job rather than a `due` hook's: "is the process up" is
 # not a deadline.
 #
-# NOT [Install]ed into a target, deliberately: the compositor STARTS it, because
-# two things must be true first and only the compositor knows when they are.
-# WAYLAND_DISPLAY must be in the user manager's environment (wayfire's
-# `0_environment` autostart does that via dbus-update-activation-environment,
-# sorting first so it wins the race), and a compositor must be there to connect
-# to. graphical-session.target is the textbook anchor and is INACTIVE on this
-# session, while default.target (fine for vigilance-logind, since gdbus needs no
-# display) is active with no compositor at all, so anchoring there would start
-# swayidle into a void and spin.
+# ONE PER DESKTOP SESSION, like the listener (vigilance-logind.service) and
+# any desktop's own idle daemon: placed globally, enabled against
+# graphical-session.target, which a session starts only after the compositor
+# has imported WAYLAND_DISPLAY and XDG_CURRENT_DESKTOP (tackup's session
+# start, or the desktop's own). Three gates keep it out of what is not a
+# desktop session of this uid's: ConditionUser=!@system (the greeter,
+# system-range enclaves), desktop-gate (not a desktop vigilance serves), and
+# session-gate (no Class=user session of its OWN: an enclave or a lingering
+# manager of any uid range has a graphical-session.target and no screen of
+# its own to lock). A compositor autostart that also starts it is harmless:
+# starting a running unit is a no-op.
 #
-# THE START LIMIT MAKES THAT SAFE REGARDLESS, and is needed because the imported
-# WAYLAND_DISPLAY OUTLIVES the compositor in the manager's environment: after a
-# logout need_session still passes and swayidle fails to CONNECT instead.
-# Bounded restarts recover a genuine crash in seconds and give up quietly on a
-# dead session, which the next login's autostart undoes.
+# THE START LIMIT STAYS, because the imported WAYLAND_DISPLAY can OUTLIVE the
+# compositor in the manager's environment: after a logout swayidle fails to
+# CONNECT. PartOf stops it with the session; bounded restarts recover a real
+# crash in seconds and give up quietly otherwise.
 [Unit]
 Description=vigilance: keep the idle timer alive
+Documentation=man:vigilance(1)
+ConditionUser=!@system
+PartOf=graphical-session.target
+After=graphical-session.target
 StartLimitIntervalSec=60
 StartLimitBurst=8
 
@@ -43,13 +48,14 @@ Type=simple
 # -f: run swayidle in the FOREGROUND and exec it, so systemd tracks the real
 # process. The default `start` detaches, which would leave the unit supervising
 # a launcher that exited immediately.
-# %h IS CORRECT HERE, and this is the ONE unit that keeps it: swayidle-mgr is
-# USER-ONLY by classification (only a logged-in session has an idle timer), so
-# each user runs their own copy and %h in a --user unit resolves to THAT user's
-# home. The opposite of the %h bug, which was %h in a SYSTEM unit resolving to
-# ROOT's home regardless of User=. The other units run `vigilant`, a SHARED
-# command in one root-owned tree, so they carry a substituted placeholder and
-# reference no home at all.
-ExecStart=%h/.local/bin/swayidle-mgr start -f
+# THE SHARED COPY, beside the plugin tree (<prefix>/bin), so every user runs
+# the one root-owned swayidle-mgr and the unit names no home. Reached from
+# @PLUGINS@ because that is a placeholder every renderer already fills.
+ExecCondition=@PLUGINS@/triggers/desktop-gate
+ExecCondition=@PLUGINS@/triggers/session-gate
+ExecStart=@PLUGINS@/../bin/swayidle-mgr start -f
 Restart=always
 RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

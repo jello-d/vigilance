@@ -465,7 +465,10 @@ line per feature, and exits 0:
 .B "session\-hooks 1"
 means
 .I /etc/xdg/vigilance/hooks
-is read as the user layer. The contract number rises only on an
+is read as the user layer;
+.B "idle\-unit 1"
+that the idle unit may be enabled globally and runs the shared
+.BR swayidle\-mgr . The contract number rises only on an
 incompatible change. A reader takes an unknown verb or a missing line as
 absent, so an older vigilant needs nothing added.
 .PP
@@ -1787,9 +1790,17 @@ The forensic pass, daily and
 so a box that was asleep at the scheduled time still runs it on waking.
 .TP
 .I systemd/vigilance-idle.service
-Keeps the idle timer alive. Placed but never enabled against a target: only the
-COMPOSITOR knows when a display exists to connect to, so it starts this from its
-own autostart.
+Keeps the idle timer alive, one per desktop session: enabled against
+.BR graphical\-session.target ,
+skipped for a system\-range user, for a desktop not served
+.RB ( desktop\-gate ),
+and for a uid with no
+.B Class=user
+session of its own
+.RB ( session\-gate :
+an enclave or a lingering manager). It runs the shared
+.B swayidle\-mgr
+beside the plugin tree.
 .TP
 .I udev/99-vigilance.rules
 Grants the

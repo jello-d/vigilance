@@ -1,0 +1,34 @@
+#!/bin/sh
+# session-gate - ExecCondition for vigilance's in-session units: does this
+# uid have a logind session of its OWN (Class=user)?
+#
+# A user manager is not a session. Enclaves (tackup's severance accounts)
+# run their own user manager and graphical-session.target, export a desktop
+# name, and draw into their owner's compositor, yet have no logind session.
+# An ssh-only or lingering user is the same shape. desktop-gate admits them
+# all, and ConditionUser=!@system misses any that is not system-range, so an
+# idle timer started there would lock, blank or sleep a screen that is not
+# theirs. This asks the runner's one resolver (`vigilant session`).
+#
+# Exit 0 admits, 1 skips the unit (no session of ours: an answer, so the
+# unit is skipped, not failed, and never restarted), 255 fails it (cannot
+# tell, or no runner: loud, never read as "not mine").
+set -eu
+
+_self=$(readlink -f "$0")
+_v=${VIGILANT:-$(dirname "$_self")/../../bin/vigilant}
+if [ ! -x "$_v" ]; then
+  echo "session-gate: no vigilant at $_v" >&2
+  exit 255
+fi
+_rc=0
+_out=$("$_v" session 2>/dev/null) || _rc=$?
+case $_rc in
+  0) exit 0 ;;
+  1) echo "session-gate: uid $(id -u) has no Class=user session of its" \
+       "own here (${_out:-none}); skipped" >&2
+     exit 1 ;;
+  *) echo "session-gate: cannot tell which session is ours" \
+       "($("$_v" session 2>&1 >/dev/null || true))" >&2
+     exit 255 ;;
+esac

@@ -2042,3 +2042,21 @@ f bin/vigilant
 t session-defaults
 -   [ -n "$SESSION_HOOK_UNSAFE" ] || return 0
 +   return 0
+
+= session-gate-admits-no-session
+f libexec/triggers/session-gate
+t session-scope
+-      exit 1 ;;
++      exit 0 ;;
+
+= session-gate-cannot-tell-reads-as-skipped
+f libexec/triggers/session-gate
+t session-scope
+-      exit 255 ;;
++      exit 1 ;;
+
+= session-gate-no-runner-reads-as-skipped
+f libexec/triggers/session-gate
+t session-scope
+-   exit 255
++   exit 1

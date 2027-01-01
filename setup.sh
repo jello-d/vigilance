@@ -195,8 +195,10 @@ _place() {
 # Tools that belong at a SHARED/SYSTEM prefix, and why the rest do not.
 #
 # Greeter coverage installs this package to /usr/local so _greetd can reach it.
-# Only the EDGE RUNNER belongs there: the greeter's launcher runs `swayidle`
-# DIRECTLY and never calls swayidle-mgr, and idle-capture/lock-watch are
+# The EDGE RUNNER belongs there, and so does swayidle-mgr: its unit is placed
+# globally and runs for every desktop session, so it is one root-owned copy,
+# named by the unit as <prefix>/bin beside the plugin tree. (The greeter's
+# launcher still runs `swayidle` directly.) idle-capture and lock-watch are
 # diagnostics a human runs inside a session.
 #
 # Installing the rest is not untidy, it is ACTIVELY HARMFUL. /usr/local/bin
@@ -207,7 +209,7 @@ _place() {
 #
 # Keyed on COPY MODE, which is already defined as "what a shared/system prefix
 # needs" (see the header). A symlinking install to a user prefix is unaffected.
-SYSTEM_TOOLS="vigilant"
+SYSTEM_TOOLS="vigilant swayidle-mgr"
 
 _wanted_at_prefix() {   # <tool-name>
   [ "${VIGILANCE_INSTALL_COPY:-0}" = 1 ] || return 0   # user prefix: all
@@ -502,18 +504,22 @@ do_service() {
   done
   _timers_on=1
   _enable_user vigilance-enforce.timer vigilance-audit.timer || _timers_on=0
-  # vigilance-idle.service is PLACED but never enabled: the COMPOSITOR starts
-  # it, because only the compositor knows when WAYLAND_DISPLAY has been imported
-  # and a display exists to connect to. Enabling it against a target would start
-  # swayidle into a void.
+  # vigilance-idle.service is enabled against graphical-session.target, which
+  # a session starts only once the compositor has imported WAYLAND_DISPLAY,
+  # and its gates skip it in any manager without a desktop session of its own.
+  _idle_on=1
+  _enable_user vigilance-idle.service || _idle_on=0
   if [ "$_timers_on" = 1 ]; then
     echo "$PKG: rendered + enabled the supervision + audit timers"
   else
     echo "$PKG: rendered the supervision + audit timers (NOT enabled, so"
     echo "  nothing supervises this box until they are)"
   fi
-  echo "$PKG: placed vigilance-idle.service (the compositor starts it:"
-  echo "  systemctl --user start vigilance-idle.service from its autostart)"
+  if [ "$_idle_on" = 1 ]; then
+    echo "$PKG: rendered + enabled the idle timer (graphical-session.target)"
+  else
+    echo "$PKG: rendered the idle timer (NOT enabled: no idle lock here)"
+  fi
   echo "  (supervision is report-only;"
   echo "  VIGILANCE_ENFORCE=force lets it cross an overdue edge)"
   echo "$PKG: the SYSTEM units need root: place lock-on-sleep.service and"
@@ -796,9 +802,9 @@ _check_unit_exec() {   # <unit> <unit-file>
   # ANY systemd SPECIFIER IS SKIPPED, %h included, and that is the scope rather
   # than a shortcut. This asks whether a SUBSTITUTED path still resolves: the
   # rendering replaces @VIGILANT@ and @PLUGINS@ with absolute paths this
-  # installer chose, so it is answerable for those. `%h/.local/bin/swayidle-mgr`
-  # is the unit's own fixed contract, expanded per user by systemd, and its
-  # absence means the tool is not installed, which the binary checks above
+  # installer chose, so it is answerable for those. A `%h` path is a unit's
+  # own fixed contract, expanded per user by systemd (none ships one now), and
+  # its absence means the tool is not installed, which the binary checks above
   # already report. Expanding it against OUR $HOME also answers the wrong
   # question for a /etc/systemd/user unit: each user there has its own.
   case $_ex in
@@ -1107,7 +1113,7 @@ do_check() {
     if [ -e "$_md" ]; then ok "man $(basename "$_m") installed"
     else bad "man $(basename "$_m") not installed ($_md)"; fi
   done
-  _check_path_unique vigilant
+  _check_path_unique $SYSTEM_TOOLS
   _check_stale_trees
   _check_root_inputs
   _check_units

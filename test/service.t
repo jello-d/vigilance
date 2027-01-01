@@ -84,18 +84,33 @@ _run service >/dev/null   # back to the user render the cases below expect
   || fail "the unit is a SYMLINK; a symlinked unit cannot carry a substituted
 placeholder, so it would deploy with a literal @VIGILANT@"
 
-# --- the idle unit is PLACED but deliberately NOT enabled -------------------
-# Only the COMPOSITOR knows when WAYLAND_DISPLAY has been imported and a display
-# exists to connect to. Enabling it against a target starts swayidle into a void
-# and it spins against the restart limit.
-grep -qx vigilance-idle.service "$T/enabled" \
-  && fail "'service' ENABLED vigilance-idle.service. Only the compositor can
-know when a display exists; enabled against a target it starts swayidle into a
-void" || :
+# --- every unit, the idle timer included, is ENABLED ----------------------
+# The idle unit is enabled against graphical-session.target, started only
+# once the compositor has imported its environment, so it no longer waits
+# on a compositor autostart line that only one user's config carries.
 for _e in vigilance-logind.service vigilance-enforce.timer \
-          vigilance-audit.timer; do
+          vigilance-audit.timer vigilance-idle.service; do
   grep -qx "$_e" "$T/enabled" || fail "'service' did not enable $_e"
 done
+
+# --- and the idle unit runs the SHARED swayidle-mgr, gated -----------------
+_iu=$USR/vigilance-idle.service
+_run install >/dev/null || fail "a user install errored"
+_ix=$PREFIX/share/vigilance/libexec/../bin/swayidle-mgr
+grep -qx "ExecStart=$_ix start -f" "$_iu" \
+  || fail "the idle unit does not run the payload's swayidle-mgr:
+$(grep ExecStart "$_iu")"
+[ -x "$_ix" ] \
+  || fail "the idle unit's ExecStart does not resolve in a user install"
+for _g in desktop-gate session-gate; do
+  grep -q "^ExecCondition=.*/triggers/$_g$" "$_iu" \
+    || fail "the idle unit lacks its $_g ExecCondition"
+done
+grep -qx 'ConditionUser=!@system' "$_iu" \
+  || fail "the idle unit would start for a system-range user (the greeter)"
+grep -qx 'WantedBy=graphical-session.target' "$_iu" \
+  || fail "the idle unit is not installed into graphical-session.target"
+grep -q '%h' "$_iu" && fail "the idle unit still names a home (%h)" || :
 
 # --- the success message is only claimed when it is TRUE --------------------
 case "$_out" in

@@ -31,7 +31,7 @@
 #   vigilant outstanding [clear]  hook failures still true (grep exits)
 #   vigilant session          which logind session is ours (0 yes, 1 none,
 #                             2 cannot tell); `greeter=` when it is one
-#   vigilant capabilities     what this build can do (`session-hooks 1`)
+#   vigilant capabilities     what this build can do (`<name> <contract>`)
 #   vigilant enforce          the supervision loop, for a timer
 #   vigilant audit            did past events produce the edges they should?
 #
@@ -7411,8 +7411,13 @@ _audit_verdict() {
 # shim. A line goes here in the same commit as the feature it names, and
 # capabilities.t proves each one against the behaviour.
 #   session-hooks 1   /etc/xdg/vigilance/hooks read as the user layer
+#   idle-unit 1       vigilance-idle.service is enabled globally against
+#                     graphical-session.target, gated (!@system, desktop,
+#                     a session of its own), and runs the SHARED swayidle-mgr
+#                     at @PLUGINS@/../bin: place that, not a per-user copy
 cmd_capabilities() {
   echo "session-hooks 1"
+  echo "idle-unit 1"
 }
 
 _U="usage: vigilant go <open|lock|sleep|suspend> [atleast|atmost]

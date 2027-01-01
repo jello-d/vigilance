@@ -40,6 +40,25 @@ for _c in $(printf '%s\n' "$_got" | awk '{ print $1 }'); do
         "$VIGILANT" hooks lock 2>/dev/null | grep -q '10-c \[session\]' \
           || fail "session-hooks advertised, but the layer is not read"
       fi ;;
+    idle-unit)
+      # The unit a global enable would start for every user: gated three
+      # ways, installed into the session target, the shared copy, no home.
+      _iu=$HERE/systemd/vigilance-idle.service
+      for _l in 'ConditionUser=!@system' 'PartOf=graphical-session.target' \
+          'WantedBy=graphical-session.target' \
+          'ExecCondition=@PLUGINS@/triggers/desktop-gate' \
+          'ExecCondition=@PLUGINS@/triggers/session-gate' \
+          'ExecStart=@PLUGINS@/../bin/swayidle-mgr start -f'; do
+        grep -qxF -- "$_l" "$_iu" || fail "idle-unit advertised, but the
+unit lacks: $_l"
+      done
+      grep -q '%h' "$_iu" && fail "idle-unit: the unit still names a home" || :
+      grep -q '^SYSTEM_TOOLS=.*swayidle-mgr' "$HERE/setup.sh" \
+        || fail "idle-unit: a copy install does not place swayidle-mgr"
+      for _x in libexec/triggers/desktop-gate libexec/triggers/session-gate \
+          bin/swayidle-mgr; do
+        [ -x "$HERE/$_x" ] || fail "idle-unit: $_x is not executable"
+      done ;;
     *) fail "capabilities advertises '$_c', which this test cannot prove" ;;
   esac
   _n=$((_n + 1))
